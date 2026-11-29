@@ -127,34 +127,37 @@ function clip(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max)}…` : text;
 }
 
-export type TodoDashboardSummary = { todayLeft: number; overdue: number; preview: string[] };
-
-/**
- * 대시보드 "일정·확인 사항" 한 줄 — 안 끝낸 일(오늘 날짜까지 불러온 것) 중 오늘 남은 수·지난 날 안 끝낸 수, 오늘 남은 일 앞 2개(한 줄,
- * 20자까지). 내일 이후 할 일은 세지 않음.
- */
-export function todoDashboardSummary(
-  undone: Pick<Todo, "id" | "todo_date" | "content" | "done" | "sort_order" | "created_at">[],
-  today: string
-): TodoDashboardSummary {
-  // 오늘 남은 일 앞 2개는 "할 일" 탭과 같은 순서(등록한 순서)로 — 조회 순서에 기대지 않음
-  const left = undone.filter((t) => !t.done).sort(compareTodo);
-  const todays = left.filter((t) => t.todo_date === today);
-  return {
-    todayLeft: todays.length,
-    overdue: left.filter((t) => t.todo_date < today).length,
-    preview: todays.slice(0, 2).map((t) => clip(todoOneLine(t.content), 20)),
-  };
+/** 짧은 날짜 "11/27(금)" — 오늘과 해가 다르면 "2025/12/31(수)"(대시보드 할 일 창의 지난 일) */
+export function shortTodoDate(date: string, today: string): string {
+  const weekday = WEEKDAYS[new Date(dayNumber(date) * 86_400_000).getUTCDay()];
+  const md = `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}(${weekday})`;
+  return date.slice(0, 4) === today.slice(0, 4) ? md : `${date.slice(0, 4)}/${md}`;
 }
 
-/** 대시보드 한 줄 글자 — 없으면 null(줄을 안 보임) */
-export function todoDashboardText(s: TodoDashboardSummary): string | null {
+export type DashboardTodoLine = { todo: Todo; late: boolean };
+
+/**
+ * 대시보드 할 일 창(11/29 사용자 요청 "대시보드 위에 오늘 할 일과 지난 일들을 볼 수 있는 창") 줄 — 오늘 남은 일(등록 순서) → 지난 날 안
+ * 끝낸 일(오래된 날짜 먼저). 끝낸 일은 빼되 이 화면에서 방금 체크한 일(keep)은 그 자리에 남김(잘못 눌렀으면 다시 눌러 되돌리게) — 끝낸
+ * 지난 일은 새로 불러온 목록에서 빠지므로 keep에 남긴 것으로. 내일 이후 할 일은 안 넣음.
+ */
+export function dashboardTodoLines(todos: Todo[], today: string, keep: ReadonlyMap<string, Todo>): DashboardTodoLine[] {
+  const byId = new Map(todos.map((t) => [t.id, t]));
+  for (const [id, t] of keep) if (!byId.has(id)) byId.set(id, t);
+  const visible = [...byId.values()].filter((t) => t.todo_date <= today && (!t.done || keep.has(t.id))).sort(compareTodo);
+  return [
+    ...visible.filter((t) => t.todo_date === today).map((todo) => ({ todo, late: false })),
+    ...visible.filter((t) => t.todo_date < today).map((todo) => ({ todo, late: true })),
+  ];
+}
+
+/** 대시보드 할 일 창 머리 줄 — "3건 중 1건 완료 · 지난 일 2건"(오늘 할 일이 없으면 지난 일만, 둘 다 없으면 null) */
+export function dashboardTodoSummary(todos: Pick<Todo, "todo_date" | "done">[], today: string): string | null {
+  const todays = todos.filter((t) => t.todo_date === today);
+  const late = todos.filter((t) => t.todo_date < today && !t.done).length;
   const parts: string[] = [];
-  if (s.todayLeft > 0) {
-    const rest = s.todayLeft - s.preview.length;
-    parts.push(`오늘 ${s.todayLeft}건 남음(${s.preview.join(" · ")}${rest > 0 ? ` 외 ${rest}건` : ""})`);
-  }
-  if (s.overdue > 0) parts.push(`지난 날 안 끝낸 일 ${s.overdue}건`);
+  if (todays.length > 0) parts.push(`${todays.length}건 중 ${todays.filter((t) => t.done).length}건 완료`);
+  if (late > 0) parts.push(`지난 일 ${late}건`);
   return parts.length ? parts.join(" · ") : null;
 }
 
