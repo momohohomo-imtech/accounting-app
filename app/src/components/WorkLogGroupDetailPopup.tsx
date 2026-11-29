@@ -10,6 +10,8 @@ import {
 } from "@/lib/actions/worklogs";
 import { Button } from "@/components/ui/Button";
 import { fieldClass } from "@/components/ui/field";
+import { AutoGrowTextarea } from "@/components/ui/AutoGrowTextarea";
+import { workTitleOneLine } from "@/lib/workLogSummary";
 import { ModalPrintButton } from "@/components/ModalPrintButton";
 import { ModalPortal } from "@/components/ModalPortal";
 import { downloadXlsx } from "@/lib/xlsxExport";
@@ -183,12 +185,14 @@ export function WorkLogGroupDetailPopup({
 
   async function handleExcel() {
     if (!entries) return;
+    // 여러 줄 내용(11/29)은 파일 이름·머리 줄에선 한 줄로
+    const oneLine = workTitleOneLine(title);
     await downloadXlsx(
-      `${siteName}_${title}_${year}년.xlsx`,
+      `${siteName}_${oneLine}_${year}년.xlsx`,
       ["날짜", "메모"],
       entries.map((e) => [formatMonthDay(e.log_date), e.content ?? ""]),
       "작업집계 내역",
-      [[`${siteName} — ${title} (${year}년)`], [`총 ${entries.length}일`]]
+      [[`${siteName} — ${oneLine} (${year}년)`], [`총 ${entries.length}일`]]
     );
   }
 
@@ -204,11 +208,14 @@ export function WorkLogGroupDetailPopup({
             </p>
             {editingTitle ? (
               <div className="mt-1 flex flex-col gap-1">
-                <div className="flex items-center gap-1.5">
-                  <input
+                <div className="flex items-start gap-1.5">
+                  {/* 여러 줄 내용도 그대로 고치게(엔터 = 줄바꿈 — 한 줄 칸은 줄바꿈을 지워 버림) */}
+                  <AutoGrowTextarea
                     value={titleDraft}
                     onChange={(e) => setTitleDraft(e.target.value)}
-                    className={`${fieldClass} h-8 w-44 text-sm`}
+                    aria-label="작업 내용 고치기"
+                    maxRows={6}
+                    className={`${fieldClass} w-56 py-1 text-sm`}
                     autoFocus
                   />
                   <Button type="button" size="xs" disabled={renaming} onClick={saveTitle}>
@@ -230,8 +237,8 @@ export function WorkLogGroupDetailPopup({
                 {renameError && <p className="text-xs text-red-600">{renameError}</p>}
               </div>
             ) : (
-              <h2 className="flex items-center gap-2 text-lg font-semibold text-slate-900">
-                {title}
+              <h2 className="flex items-start gap-2 text-lg font-semibold text-slate-900">
+                <span className="whitespace-pre-line">{title}</span>
                 {siteId && (
                   <button
                     type="button"

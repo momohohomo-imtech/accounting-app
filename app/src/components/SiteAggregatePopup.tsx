@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { getSiteWorkLogDetail, type SiteWorkLogDetail } from "@/lib/actions/worklogs";
+import { workTitleOneLine } from "@/lib/workLogSummary";
 import { parseMonthRange } from "@/lib/monthRange";
 import { downloadXlsx } from "@/lib/xlsxExport";
 import { inlineFieldClass } from "@/components/ui/field";
@@ -65,7 +66,7 @@ export function SiteAggregatePopup({
     await downloadXlsx(
       `${siteName}_현장집계_${year}년_${label}.xlsx`,
       ["날짜", "내용"],
-      detail.entries.map((e) => [e.log_date, e.title]),
+      detail.entries.map((e) => [e.log_date, workTitleOneLine(e.title)]),
       "현장집계",
       [
         [`${siteName} 현장집계 (${year}년 ${label})`],
@@ -106,7 +107,7 @@ export function SiteAggregatePopup({
           <div className="mb-4 space-y-1 rounded-lg bg-slate-50 p-3">
             {breakdown.map((b) => (
               <div key={b.title} className="flex items-center justify-between text-sm">
-                <span className="truncate pr-3 text-slate-700">{b.title}</span>
+                <span className="truncate pr-3 text-slate-700">{workTitleOneLine(b.title)}</span>
                 <span className="shrink-0 tabular-nums text-slate-900">{b.days}일</span>
               </div>
             ))}
@@ -142,7 +143,7 @@ export function SiteAggregatePopup({
                 className="flex items-center justify-between rounded-lg border border-slate-100 px-3 py-1.5 text-sm"
               >
                 <span className="shrink-0 font-medium text-slate-900">{formatMonthDay(e.log_date)}</span>
-                <span className="truncate pl-3 text-slate-600">{e.title}</span>
+                <span className="truncate pl-3 text-slate-600">{workTitleOneLine(e.title)}</span>
               </div>
             ))}
             {detail.entries.length === 0 && <p className="py-8 text-center text-sm text-slate-400">내역이 없습니다.</p>}

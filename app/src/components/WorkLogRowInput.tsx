@@ -1,10 +1,21 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useRef, useState } from "react";
 import { resolveSiteColor } from "@/lib/siteColor";
 import { fieldClass, inlineFieldClass } from "@/components/ui/field";
+import { AutoGrowTextarea } from "@/components/ui/AutoGrowTextarea";
 import { WorkLogProjectPicker } from "@/components/WorkLogProjectPicker";
+import { workTitleOneLine } from "@/lib/workLogSummary";
 import type { TripDayInput } from "@/lib/tripLog";
+
+// 내용 칸 아래 "이번 달에 쓴 내용" 고르기 — 여러 줄 칸(textarea)은 자동완성 목록(datalist)을 못 써서 단추로. 칸에 있을 때만, 적는 중이면
+// 그 글자가 들어간 것만, 최대 8개.
+const SUGGESTION_LIMIT = 8;
+function matchingSuggestions(suggestions: string[], text: string) {
+  const q = text.trim().toLowerCase();
+  const list = q ? suggestions.filter((s) => s !== text && s.toLowerCase().includes(q)) : suggestions;
+  return list.slice(0, SUGGESTION_LIMIT);
+}
 
 type SiteOption = { id: string; name: string; color: string | null };
 export type WorkLogProjectOption = {
@@ -24,7 +35,7 @@ export function WorkLogRowInput({
   defaultYear,
   sites,
   projects,
-  contentListId,
+  contentSuggestions,
   trip,
   tripOwner,
   onToggleTrip,
@@ -36,7 +47,8 @@ export function WorkLogRowInput({
   defaultYear: number;
   sites: SiteOption[];
   projects: WorkLogProjectOption[];
-  contentListId: string;
+  /** 이번 달에 쓴 내용(고르기 단추) */
+  contentSuggestions: string[];
   /** 이 줄 프로젝트의 출장 입력값 — 없으면 출장 체크 안 함. */
   trip: TripDayInput | undefined;
   /** 같은 프로젝트를 고른 첫 줄 — 출장 인원·장비 칸은 이 줄에만(같은 날 같은 프로젝트는 출장일지에 한 줄). */
@@ -47,6 +59,12 @@ export function WorkLogRowInput({
   const selectedSite = sites.find((s) => s.id === row.siteId);
   const projectsForSite = useMemo(() => projects.filter((p) => p.site_id === row.siteId), [projects, row.siteId]);
   const tripId = `worklog-trip-${index}`;
+  // 내용 칸에 있는 동안만 고르기 단추를 보임(단추를 누르는 사이 칸에서 잠깐 벗어나도 사라지지 않게 조금 기다렸다 닫음)
+  const [contentFocused, setContentFocused] = useState(false);
+  const [picked, setPicked] = useState(false);
+  const blurTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const contentRef = useRef<HTMLTextAreaElement>(null);
+  const suggestions = contentFocused && !picked && !row.title.includes("\n") ? matchingSuggestions(contentSuggestions, row.title) : [];
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -99,14 +117,51 @@ export function WorkLogRowInput({
           출장
         </label>
       </div>
-      <input
-        aria-label={`${index + 1}번째 줄 내용`}
-        value={row.title}
-        onChange={(e) => onChange({ title: e.target.value })}
-        placeholder={`${index + 1}번째 내용 (예: 파이프공사, 휴무)`}
-        list={contentListId}
-        className={`${fieldClass} w-full py-3 text-lg`}
-      />
+      <div
+        onFocus={() => {
+          if (blurTimer.current) clearTimeout(blurTimer.current);
+          setContentFocused(true);
+        }}
+        onBlur={() => {
+          blurTimer.current = setTimeout(() => setContentFocused(false), 150);
+        }}
+        className="space-y-1.5"
+      >
+        {/* 여러 줄(엔터 = 줄바꿈, 11/29 사용자 요청) — 예전 한 줄 칸은 엔터가 저장 확인창을 띄웠음 */}
+        <AutoGrowTextarea
+          ref={contentRef}
+          aria-label={`${index + 1}번째 줄 내용`}
+          value={row.title}
+          onChange={(e) => {
+            setPicked(false);
+            onChange({ title: e.target.value });
+          }}
+          placeholder={`${index + 1}번째 내용 (예: 파이프공사, 휴무) — 엔터로 줄바꿈`}
+          className={`${fieldClass} block w-full py-3 text-lg`}
+        />
+        {suggestions.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5" aria-label={`${index + 1}번째 줄 이번 달 내용 고르기`}>
+            <span className="text-xs text-slate-400">이번 달 내용</span>
+            {suggestions.map((s) => (
+              <button
+                key={s}
+                type="button"
+                // 누르는 동안 내용 칸에서 벗어나지 않게(PC) — 휴대폰은 위의 기다렸다 닫기로
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  onChange({ title: s });
+                  setPicked(true);
+                  contentRef.current?.focus();
+                }}
+                title={s}
+                className="max-w-full truncate rounded-full border border-slate-300 bg-white px-2.5 py-1 text-sm text-slate-700 hover:bg-slate-100"
+              >
+                {workTitleOneLine(s)}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
       {trip && tripOwner && (
         <div className="space-y-1.5 rounded-lg border border-indigo-200 bg-indigo-50 p-2">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-slate-700">

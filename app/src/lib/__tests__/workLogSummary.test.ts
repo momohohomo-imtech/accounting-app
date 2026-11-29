@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildSiteAggregate, buildWorkLogSummary, resolveWorkLogTitles } from "@/lib/workLogSummary";
+import { buildSiteAggregate, buildWorkLogSummary, normalizeWorkTitle, resolveWorkLogTitles, workTitleOneLine } from "@/lib/workLogSummary";
 import type { WorkLog } from "@/lib/types";
 
 const SITES = [
@@ -109,4 +109,20 @@ test("같은 날 여러 줄은 입력 순서대로 — 앞 줄에서 적은 내�
 test("프로젝트 이름을 모르면(조회 안 됨) 예전처럼 현장 기준으로 이어받음", () => {
   const rows = [log("2026-09-01", "A", null, "도장"), { ...log("2026-09-02", "A", "P9"), projects: undefined }];
   assert.deepEqual(summary(rows), ["가현장|도장|2"]);
+});
+
+test("작업 내용 한 줄로: 줄마다 앞뒤 빈칸 빼고 빈 줄은 버린 뒤 \" / \"로(한 줄 내용은 그대로)", () => {
+  assert.equal(workTitleOneLine("가짜 배관 공사"), "가짜 배관 공사");
+  assert.equal(workTitleOneLine("  가짜 배관 공사  "), "가짜 배관 공사");
+  assert.equal(workTitleOneLine("가짜 배관 공사\n2층 마무리"), "가짜 배관 공사 / 2층 마무리");
+  assert.equal(workTitleOneLine("가짜 배관\r\n\n  가짜 도장 \n"), "가짜 배관 / 가짜 도장");
+  assert.equal(workTitleOneLine(null), "");
+  assert.equal(workTitleOneLine("\n \n"), "");
+});
+
+test("저장할 작업 내용: 폼이 보낸 \"\\r\\n\" 줄바꿈을 \"\\n\"으로, 앞뒤 빈칸 뺌(안쪽 줄은 그대로)", () => {
+  assert.equal(normalizeWorkTitle("가짜 배관 공사\r\n2층 마무리"), "가짜 배관 공사\n2층 마무리");
+  assert.equal(normalizeWorkTitle("  가짜 배관\r\n  가짜 도장 \r\n"), "가짜 배관\n  가짜 도장");
+  assert.equal(normalizeWorkTitle("가짜 한 줄 "), "가짜 한 줄");
+  assert.equal(normalizeWorkTitle("가짜\r옛 줄바꿈"), "가짜\n옛 줄바꿈");
 });

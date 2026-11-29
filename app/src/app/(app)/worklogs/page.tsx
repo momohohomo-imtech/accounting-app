@@ -3,7 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { buildMonthGrid, WEEKDAY_LABELS } from "@/lib/calendar";
 import { workLogColorCellClass } from "@/lib/workLogColors";
 import { siteColorStyle } from "@/lib/siteColor";
-import { buildWorkLogSummary, buildSiteAggregate } from "@/lib/workLogSummary";
+import { buildWorkLogSummary, buildSiteAggregate, workTitleOneLine } from "@/lib/workLogSummary";
 import { WorkLogMonthFilter } from "@/components/WorkLogMonthFilter";
 import { WorkLogExportButtons } from "@/components/WorkLogExportButtons";
 import { WorkLogDayEditor } from "@/components/WorkLogDayEditor";
@@ -303,11 +303,13 @@ async function WorkLogCalendarSection({
                           </span>
                         )}
                         {(logsByDate.get(cell.dateKey) ?? []).map((log) => {
-                          const label = log.title?.trim() || (log.site_id ? siteNameById.get(log.site_id) : "") || "";
+                          // 여러 줄 내용은 달력에선 한 줄(" / "로 이음 — 11/29 사용자 "달력에는 한 줄이어도 괜찮아요"), 마우스를 올리면 전체
+                          const label = workTitleOneLine(log.title) || (log.site_id ? siteNameById.get(log.site_id) : "") || "";
                           if (!label) return null;
                           return (
                             <span
                               key={log.id}
+                              title={log.title?.includes("\n") ? log.title : undefined}
                               style={log.site_id ? siteColorStyle(log.site_id, siteColorById.get(log.site_id)) : undefined}
                               className={cx(
                                 "truncate rounded px-1 py-0.5 leading-tight print:whitespace-normal print:overflow-visible",

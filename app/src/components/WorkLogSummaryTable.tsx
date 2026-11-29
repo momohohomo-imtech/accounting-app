@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import type { WorkLogSummaryRow } from "@/lib/workLogSummary";
+import { workTitleOneLine, type WorkLogSummaryRow } from "@/lib/workLogSummary";
 import { WorkLogGroupDetailPopup } from "@/components/WorkLogGroupDetailPopup";
 import { setWorkLogSummaryCheck } from "@/lib/actions/workLogSummaryChecks";
 import { useGlobalPending } from "@/components/GlobalPendingProvider";
@@ -139,7 +139,8 @@ export function WorkLogSummaryTable({
                       isChecked ? "text-slate-400 line-through" : "text-slate-700"
                     }`}
                   >
-                    {r.title}
+                    {/* 여러 줄 내용은 표에선 한 줄(" / ") — 누르면 여는 팝업 제목엔 줄바꿈 그대로 */}
+                    {workTitleOneLine(r.title)}
                   </button>
                 </td>
                 <td className="py-2 pr-4 text-right tabular-nums text-slate-900">{r.days}일</td>

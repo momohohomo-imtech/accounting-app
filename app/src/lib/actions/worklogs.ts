@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { fetchAllRows, IN_CHUNK } from "@/lib/supabaseFetchAll";
-import { resolveWorkLogTitles, SPECIAL_TITLES, type WorkLogTitleRow } from "@/lib/workLogSummary";
+import { normalizeWorkTitle, resolveWorkLogTitles, SPECIAL_TITLES, type WorkLogTitleRow } from "@/lib/workLogSummary";
 import { inputToTripDayFields } from "@/lib/tripLog";
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
@@ -74,7 +74,8 @@ export async function saveDayWorkLogs(formData: FormData): Promise<{ redirectTo:
 
   const rows = [];
   for (let i = 0; i < 5; i++) {
-    const title = String(formData.get(`title_${i}`) ?? "").trim();
+    // 여러 줄 내용(11/29) — 줄바꿈은 "\n"으로 맞춰 저장(폼으로 오면 "\r\n")
+    const title = normalizeWorkTitle(String(formData.get(`title_${i}`) ?? ""));
     const siteId = String(formData.get(`site_id_${i}`) ?? "") || null;
     const projectId = String(formData.get(`project_id_${i}`) ?? "") || null;
     // 현장만 선택하고 내용은 비워둔 줄도 저장 — 같은 현장 작업이 이어지는 날을
@@ -167,8 +168,8 @@ export async function updateWorkLogMemo(formData: FormData) {
 export async function renameWorkLogTitle(formData: FormData) {
   const supabase = await createClient();
   const siteId = String(formData.get("site_id") ?? "") || null;
-  const oldTitle = String(formData.get("old_title") ?? "").trim();
-  const newTitle = String(formData.get("new_title") ?? "").trim();
+  const oldTitle = normalizeWorkTitle(String(formData.get("old_title") ?? ""));
+  const newTitle = normalizeWorkTitle(String(formData.get("new_title") ?? ""));
   const year = Number(formData.get("year"));
   if (!oldTitle || !newTitle || !year) return { error: "입력값을 확인해주세요." };
 

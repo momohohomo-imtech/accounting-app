@@ -20,6 +20,26 @@ export type SiteAggregateRow = {
 };
 export type SiteInfo = { id: string; name: string; color: string | null };
 
+/**
+ * 작업 내용을 한 줄로(11/29 사용자 요청 "작업 내용은 여러 줄로 — 달력에는 한 줄이어도 괜찮아요") — 줄마다 앞뒤 빈칸을 빼고 빈 줄은
+ * 버린 뒤 " / "로 이음. 달력(화면·엑셀)·집계 표처럼 한 줄 자리에만 쓰고, 저장·묶기(같은 내용 세기)는 적은 그대로.
+ */
+export function workTitleOneLine(title: string | null | undefined): string {
+  return (title ?? "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join(" / ");
+}
+
+/**
+ * 저장할 작업 내용 — 줄바꿈을 "\n" 하나로 맞추고 앞뒤 빈칸을 뺌. 폼으로 보내면 브라우저가 줄바꿈을 "\r\n"으로 바꿔 보내서, 그대로
+ * 저장하면 화면 칸(늘 "\n")과 글자가 달라 같은 내용 찾기·이름 고치기가 어긋남.
+ */
+export function normalizeWorkTitle(text: string): string {
+  return text.replace(/\r\n?/g, "\n").trim();
+}
+
 // 현장에 속하지 않는 고정 카테고리 — 실제로 쓰였는지와 상관없이 항상 한 줄씩 보여주고,
 // 해당 기간에 없으면 0일로 표시한다.
 export const SPECIAL_TITLES = ["휴무", "사내", "기타"];
