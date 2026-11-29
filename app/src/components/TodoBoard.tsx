@@ -11,9 +11,10 @@ import {
   dayProgress,
   daysBetween,
   deleteTodoMessage,
+  doneLast,
+  dueTodoLines,
   isTodoDate,
   normalizeTodoContent,
-  overdueTodos,
   relativeDayName,
   shiftMonth,
   todoContentProblem,
@@ -71,7 +72,8 @@ export function TodoMonthNav({ year, month, today }: { year: number; month: numb
 
 /**
  * 체크(끝냄) 바로 저장 — 누르면 바로 보이고(저장이 실패하면 되돌리고 안내), 서버에서 새 목록이 오면 그 값으로. 할 일 탭·대시보드 할 일
- * 창이 같이 씀. doneOf는 목록에 없는 할 일(대시보드에 남겨 둔 방금 체크한 일)에도 누른 값을 보여 줄 때.
+ * 창이 같이 씀. kept = 이 화면에서 끝냄으로 체크한 일(체크할 때 모습 + 지금 누른 값) — 끝낸 지난 일은 새로 불러온 목록에서 빠져도 맨 아래에
+ * 회색으로 남겨 다시 눌러 되돌리게(lib/todos.ts의 dueTodoLines). 화면을 새로 열면 비워짐.
  */
 export function useTodoDoneToggle(todos: Todo[], onError: (message: string | null) => void) {
   const pending = useGlobalPending();
@@ -81,11 +83,14 @@ export function useTodoDoneToggle(todos: Todo[], onError: (message: string | nul
     setPrevTodos(todos);
     setDoneOverride({});
   }
+  const [keep, setKeep] = useState<ReadonlyMap<string, Todo>>(() => new Map());
   const doneOf = useCallback((t: Todo) => (t.id in doneOverride ? doneOverride[t.id] : t.done), [doneOverride]);
   const effective = useMemo(() => todos.map((t) => (t.id in doneOverride ? { ...t, done: doneOverride[t.id] } : t)), [todos, doneOverride]);
+  const kept = useMemo(() => new Map([...keep].map(([id, t]) => [id, { ...t, done: doneOf(t) }])), [keep, doneOf]);
 
   async function toggle(todo: Todo) {
     const next = !doneOf(todo);
+    if (next) setKeep((k) => new Map(k).set(todo.id, { ...todo, done: true }));
     setDoneOverride((o) => ({ ...o, [todo.id]: next }));
     onError(null);
     const result = await pending.run(() => setTodoDone({ id: todo.id, done: next }));
@@ -99,7 +104,7 @@ export function useTodoDoneToggle(todos: Todo[], onError: (message: string | nul
     }
   }
 
-  return { effective, toggle, doneOf };
+  return { effective, toggle, kept };
 }
 
 export function TodoBoard({
@@ -120,16 +125,21 @@ export function TodoBoard({
   const [showAllOverdue, setShowAllOverdue] = useState(false);
   const panelRef = useRef<HTMLElement>(null);
   // 체크는 바로 보이게(저장이 실패하면 되돌림) — 서버에서 새 목록이 오면 그 값으로
-  const { effective, toggle } = useTodoDoneToggle(todos, setError);
+  const { effective, toggle, kept } = useTodoDoneToggle(todos, setError);
   const byDate = useMemo(() => todosByDate(effective), [effective]);
-  const overdue = useMemo(() => overdueTodos(effective, today), [effective, today]);
+  // 지난 날 안 끝낸 일(오래된 날짜 먼저) + 그 아래 방금 체크한 지난 일(회색 — 끝낸 일은 아래로, 11/30 사용자 요청)
+  const overdueLines = useMemo(() => dueTodoLines(effective, today, kept).filter((l) => l.late), [effective, today, kept]);
   const weeks = useMemo(() => buildMonthGrid(year, month), [year, month]);
 
   const isToday = selected === today;
-  const dayTodos = byDate.get(selected) ?? [];
+  // 그날 할 일 — 끝낸 일은 아래로(체크하면 바로 내려가고 끄면 원래 자리로)
+  const dayTodos = useMemo(() => doneLast(byDate.get(selected) ?? []), [byDate, selected]);
   const progress = dayProgress(dayTodos);
   const relative = relativeDayName(selected, today);
-  const shownOverdue = showAllOverdue ? overdue : overdue.slice(0, OVERDUE_VISIBLE);
+  const overdueLeft = overdueLines.filter((l) => !l.todo.done);
+  const overdueDone = overdueLines.filter((l) => l.todo.done);
+  // 5개 제한은 안 끝낸 일에만 — 방금 체크한 일은 늘 그 아래에 보여 되돌릴 수 있게
+  const shownOverdue = [...(showAllOverdue ? overdueLeft : overdueLeft.slice(0, OVERDUE_VISIBLE)), ...overdueDone].map((l) => l.todo);
 
   function select(date: string) {
     setSelected(date);
@@ -189,21 +199,21 @@ export function TodoBoard({
 
         {canEdit && <TodoAddBox date={selected} today={today} />}
 
-        {isToday && overdue.length > 0 && (
+        {isToday && overdueLines.length > 0 && (
           <div className="mt-4 border-t border-slate-100 pt-3">
-            <p className="text-xs font-semibold text-red-600">지난 날 안 끝낸 일 {overdue.length.toLocaleString("ko-KR")}건</p>
+            <p className="text-xs font-semibold text-red-600">지난 날 안 끝낸 일 {overdueLeft.length.toLocaleString("ko-KR")}건</p>
             <ul className="mt-1 divide-y divide-slate-100">
               {shownOverdue.map((t) => (
                 <TodoRow key={t.id} todo={t} showDate {...rowProps} />
               ))}
             </ul>
-            {overdue.length > OVERDUE_VISIBLE && (
+            {overdueLeft.length > OVERDUE_VISIBLE && (
               <button
                 type="button"
                 onClick={() => setShowAllOverdue((v) => !v)}
                 className="mt-1 text-xs text-slate-500 underline decoration-slate-300 underline-offset-2 hover:text-slate-800"
               >
-                {showAllOverdue ? "접기" : `${(overdue.length - OVERDUE_VISIBLE).toLocaleString("ko-KR")}건 더 보기`}
+                {showAllOverdue ? "접기" : `${(overdueLeft.length - OVERDUE_VISIBLE).toLocaleString("ko-KR")}건 더 보기`}
               </button>
             )}
           </div>
@@ -461,8 +471,9 @@ function TodoRow({
       </label>
       <div className="min-w-0">
         {showDate && (
-          <p className="text-[11px] text-red-600">
-            {dateLabel} · {daysBetween(todo.todo_date, today)}일 지남
+          <p className={cx("text-[11px]", todo.done ? "text-slate-400" : "text-red-600")}>
+            {dateLabel}
+            {!todo.done && ` · ${daysBetween(todo.todo_date, today)}일 지남`}
           </p>
         )}
         <p className={cx("whitespace-pre-line break-words text-sm", todo.done ? "text-slate-400 line-through" : "text-slate-800")}>
