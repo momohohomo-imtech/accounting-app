@@ -216,8 +216,28 @@ export function DailyWorkerUsageStatementTable({
       <tbody>
         {blocks.map((block) => {
           const open = openBlocks.has(block.id);
+          const summary = `${block.siteName} · ${blockDateLabel(block)} · 소계 (${block.days}일 · ${block.rows.length}건)`;
           return (
             <Fragment key={block.id}>
+              {/* 화면: 묶음 머리 줄(누르면 내역이 그 아래로 펼쳐짐 — 11/30 사용자 요청 "위로 펴지는 걸 아래로"). 인쇄(세무사 제출 문서)는
+                  예전 모양 그대로 내역 → 소계 줄(아래 print 전용 줄)이라 이 줄은 인쇄에서 뺌. */}
+              <tr className="border-b border-slate-300 bg-slate-50 font-semibold text-slate-800 print:hidden">
+                <td colSpan={COLS} className="py-1.5 pr-2">
+                  <button
+                    type="button"
+                    onClick={() => toggleBlock(block.id)}
+                    aria-expanded={open}
+                    // 휴대폰: 표 전체 폭(옆으로 넘겨야 보이는 곳)이 아니라 보이는 폭에 맞춰 왼쪽에 고정 — 소계 금액이 화면 밖에 있었음.
+                    className="flex w-full items-center justify-between gap-2 text-left max-md:sticky max-md:left-0 max-md:w-[100cqw]"
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <span className="text-xs text-slate-400">{open ? "▼" : "▶"}</span>
+                      {summary}
+                    </span>
+                    <span className="shrink-0 whitespace-nowrap">{formatWon(block.amount)}</span>
+                  </button>
+                </td>
+              </tr>
               {block.rows.map((r) => {
                 const rowNo = rowNoById.get(r.id) ?? 0;
                 const hiddenOnScreen = !open && "hidden print:table-row";
@@ -342,21 +362,13 @@ export function DailyWorkerUsageStatementTable({
                   </tr>
                 );
               })}
-              <tr className="border-b-2 border-slate-300 bg-slate-50 font-semibold text-slate-800">
+              {/* 인쇄 전용 소계 줄 — 세무사 제출 문서는 예전처럼 내역 아래에 소계(화면은 위 머리 줄이 소계). */}
+              <tr className="hidden border-b-2 border-slate-300 bg-slate-50 font-semibold text-slate-800 print:table-row">
                 <td colSpan={COLS} className="py-1.5 pr-2">
-                  <button
-                    type="button"
-                    onClick={() => toggleBlock(block.id)}
-                    // 휴대폰: 표 전체 폭(옆으로 넘겨야 보이는 곳)이 아니라 보이는 폭에 맞춰 왼쪽에 고정 — 소계 금액이 화면 밖에 있었음.
-                    // max-md:는 A4 인쇄 폭에도 걸리므로 print:로 원래대로.
-                    className="flex w-full items-center justify-between gap-2 text-left max-md:sticky max-md:left-0 max-md:w-[100cqw] print:pointer-events-none print:static print:w-full"
-                  >
-                    <span className="flex items-center gap-1.5">
-                      <span className="text-xs text-slate-400 print:hidden">{open ? "▼" : "▶"}</span>
-                      {block.siteName} · {blockDateLabel(block)} · 소계 ({block.days}일 · {block.rows.length}건)
-                    </span>
+                  <div className="flex w-full items-center justify-between gap-2 text-left">
+                    <span>{summary}</span>
                     <span className="shrink-0 whitespace-nowrap">{formatWon(block.amount)}</span>
-                  </button>
+                  </div>
                 </td>
               </tr>
               <tr aria-hidden="true">
