@@ -209,7 +209,7 @@
 - **금액 계산을 바꾸면 `npm test`(app 폴더)로 자동 검사를 돌릴 것.** 부가세 분리·마이너스 금액 반올림(`vatBasis`),
   외상 잔액(`credit`), 종합소득세(`tax`), 견적 금액·한글 금액(`quoteCalc`·`numberToKorean`),
   예상 미수액·프로젝트 받은 돈(`expectedReceivable`), 이익 예상(`projectProfit` — 대시보드·보고서 공통, 남은 달 고정지출 포함), 프로젝트 목록 하단 합계·통합
-  보고서(`projectListTotals`), 엑셀 거래 읽기(`transactionExcel`), 작업일지 집계(`workLogSummary`), 출장일지 합계·보고서 작업일수 나눔·출장 투입 인원·근무일당 이익금·출장 횟수(`tripLog`), 보고서 출장 현황(`tripOverview`), 프로젝트 보고서 근무 달력(`workCalendar`), 보고서 프로젝트 한눈에 보기(`projectOverview`), 발주서 발급 현황(`projectPo`), 프로젝트 일괄 변경(`projectBulkEdit`), 매입장 한 결제 묶기(`paymentGroup`), 장부 점검(`ledgerCheck`), 거래 수정 이력 표시·일괄 변경 접기(`transactionHistory`), 백업
+  보고서(`projectListTotals`), 엑셀 거래 읽기(`transactionExcel`), 작업일지 집계·내용 한 줄/줄바꿈 맞추기(`workLogSummary`), 출장일지 합계·보고서 작업일수 나눔·출장 투입 인원·근무일당 이익금·출장 횟수(`tripLog`), 보고서 출장 현황(`tripOverview`), 프로젝트 보고서 근무 달력(`workCalendar`), 보고서 프로젝트 한눈에 보기(`projectOverview`), 발주서 발급 현황(`projectPo`), 프로젝트 일괄 변경(`projectBulkEdit`), 매입장 한 결제 묶기(`paymentGroup`), 장부 점검(`ledgerCheck`), 거래 수정 이력 표시·일괄 변경 접기(`transactionHistory`), 백업
   끝까지 담기(`backup`), 복원 막기·표 목록·나눠 올리기(`restore`), 백업 상태(`backupStatus`), 삭제 막기(`deleteGuard`), 급여 중복
   확인(`payrollDuplicates`), 긴 ID 목록 나눠 조회·자동완성 기간(`supabaseFetchAll`), 파일 올리기 규칙(`fileUpload`), 백업 자동
   정리(`backupRetention`), 제미나이 호출·오류 안내(`gemini`), 대표자 보험료 요율(`ownerSocialInsurance`), 통장 잔액 맞추기(`bankReconcile`),
@@ -596,6 +596,14 @@
   곳을 새로 만들 때도 이 함수를 쓰고, 그 해 1월 1일부터 넘겨서 정한 뒤 기간 안의 줄만 셀 것 — 곳마다 따로 이어받다가 다른
   프로젝트 날짜까지 한 작업으로 합산되고 팝업·표 숫자가 서로 달랐던 적이 있음.
 
+- **작업일지 내용 여러 줄**(11/29 사용자 요청 "작업 내용 작성란을 여러 줄로 — 엔터키를 쓸 수가 없네요" + "달력에는 한 줄이어도 괜찮아요", DB 변경
+  없음 — `work_logs.title`은 원래 text): 날짜 팝업 줄마다 내용 칸은 `components/ui/AutoGrowTextarea`(엔터 = 줄바꿈, 적은 줄만큼 늘어남 — 예전 한 줄
+  칸은 엔터가 저장 확인창을 띄웠음). 여러 줄 칸은 자동완성 목록(datalist)을 못 써서 "이번 달 내용" 고르기는 칸 아래 단추(`WorkLogRowInput` — 칸에
+  있을 때만, 적는 글자가 든 것만 8개, 여러 줄을 적으면 숨김). 저장할 때 줄바꿈은 "\n"으로 맞춤(`lib/workLogSummary.ts`의 `normalizeWorkTitle` — 폼으로
+  보내면 브라우저가 "\r\n"으로 바꿔서 같은 내용 찾기·이름 고치기가 어긋남, 날짜 저장·이름 고치기 둘 다 — 작업일지 내용을 저장하는 곳을 새로
+  만들면 이것도). 한 줄 자리(달력 칸 화면·엑셀, 작업 집계 표, 현장집계 팝업·엑셀, 출장일지 작업 내용)는 `workTitleOneLine`(줄마다 앞뒤 빈칸 빼고
+  " / "로 이음 — 달력은 마우스를 올리면 전체), 작업 집계 팝업 제목은 줄바꿈 그대로·이름 고치기 칸도 여러 줄. 같은 내용 세기·이어받기
+  (`resolveWorkLogTitles`)는 저장된 글자 그대로(줄바꿈까지 같아야 같은 내용).
 - **앱에서 본 실제 데이터(거래처·금액·작업일지 내용·직원 정보 등)는 외부로 내보내지 말 것**(사용자 요청: 외부 반출 절대
   불가). 커밋 메시지·코드 주석·PR 설명·`HANDOFF.md`·외부 서비스에 실제 값을 적지 말고, 점검·테스트·예시는 가짜 데이터로.
 

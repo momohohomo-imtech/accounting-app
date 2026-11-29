@@ -45,7 +45,6 @@ export function WorkLogForm({
   const [trips, setTrips] = useState<Record<string, TripDayInput>>(initialTrips);
   // 출장 체크를 풀었던 프로젝트의 입력값 — 실수로 풀었다 다시 체크해도 적어 둔 인원·장비가 남게(저장 전까지만).
   const [parkedTrips, setParkedTrips] = useState<Record<string, TripDayInput>>({});
-  const contentListId = "worklog-content-suggestions";
   const logYear = Number(dateKey.slice(0, 4));
 
   // 같은 프로젝트를 고른 첫 줄(출장 인원·장비 칸을 보여줄 줄).
@@ -114,18 +113,13 @@ export function WorkLogForm({
           defaultYear={logYear}
           sites={sites}
           projects={projects}
-          contentListId={contentListId}
+          contentSuggestions={contentSuggestions}
           trip={row.projectId ? trips[row.projectId] : undefined}
           tripOwner={ownerRowByProject.get(row.projectId) === i}
           onToggleTrip={(on) => toggleTrip(row.projectId, on)}
           onTripChange={(patch) => updateTrip(row.projectId, patch)}
         />
       ))}
-      <datalist id={contentListId}>
-        {contentSuggestions.map((c) => (
-          <option key={c} value={c} />
-        ))}
-      </datalist>
       {error && <p className="text-sm text-red-600">{error}</p>}
       <div className="flex justify-end gap-2 pt-2">
         <Button type="submit" disabled={pending}>

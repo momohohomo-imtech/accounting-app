@@ -1,4 +1,5 @@
 import ExcelJS from "exceljs";
+import { workTitleOneLine } from "@/lib/workLogSummary";
 import type { MonthCell } from "@/lib/calendar";
 import { WEEKDAY_LABELS } from "@/lib/calendar";
 import { workLogColorExcelArgb } from "@/lib/workLogColors";
@@ -731,7 +732,8 @@ export async function downloadWorkLogCalendarXlsx(
         week.map((c) => {
           const entry = logsByDate.get(c.dateKey)?.[i];
           if (!entry) return "";
-          return entry.title?.trim() || (entry.site_id ? siteById.get(entry.site_id)?.name : "") || "";
+          // 여러 줄 내용은 달력 칸에선 한 줄(" / "로 이음 — 화면 달력과 같게)
+          return workTitleOneLine(entry.title) || (entry.site_id ? siteById.get(entry.site_id)?.name : "") || "";
         })
       );
       entryRow.eachCell((cell, colNumber) => {
