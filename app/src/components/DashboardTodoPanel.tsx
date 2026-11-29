@@ -5,8 +5,8 @@ import Link from "next/link";
 import { cx } from "@/lib/cx";
 import { updateTodo } from "@/lib/actions/todos";
 import {
-  dashboardTodoLines,
   dashboardTodoSummary,
+  dueTodoLines,
   shortTodoDate,
   todoDateLabel,
   todoOneLine,
@@ -18,7 +18,7 @@ import { TodoAddBox, useTodoDoneToggle } from "@/components/TodoBoard";
 
 // 대시보드 할 일 창(11/29 사용자 요청 "대시보드 위에 오늘 할 일과 지난 일들을 볼 수 있는 창", 사용자 결정 "메모장 아래" + "추가 버튼") —
 // 오늘 남은 일 → 지난 날 안 끝낸 일(날짜 붙임) 한 줄씩, 5줄까지(나머지는 할 일 탭). 끝낸 일은 숨기고 머리 줄에 끝낸 수만 — 이 화면에서 방금
-// 체크한 일은 회색으로 그 자리에 남김(잘못 눌렀으면 다시 눌러 되돌리게, 새로 열면 빠짐). 체크는 바로 저장(실패하면 되돌림), 지난 일은 "오늘로",
+// 체크한 일은 회색으로 맨 아래에 남김(11/30 사용자 요청 "끝나 체크하면 하단으로", 잘못 눌렀으면 다시 눌러 되돌리게, 새로 열면 빠짐). 체크는 바로 저장(실패하면 되돌림), 지난 일은 "오늘로",
 // 수정·삭제는 할 일 탭에서. 아래 새 할 일 칸(오늘로 추가). 조회 전용은 보기만(남은 일이 없으면 창 없음). 계산은 lib/todos.ts.
 
 const VISIBLE_LINES = 5;
@@ -37,22 +37,16 @@ export function DashboardTodoPanel({
 }) {
   const pending = useGlobalPending();
   const [actionError, setActionError] = useState<string | null>(null);
-  const { effective, toggle, doneOf } = useTodoDoneToggle(todos, setActionError);
-  // 이 화면에서 끝냄으로 체크한 할 일(그때 모습) — 새로 불러온 목록에서 빠져도 회색으로 남김
-  const [keep, setKeep] = useState<ReadonlyMap<string, Todo>>(() => new Map());
-  const kept = useMemo(() => new Map([...keep].map(([id, t]) => [id, { ...t, done: doneOf(t) }])), [keep, doneOf]);
-  const lines = useMemo(() => dashboardTodoLines(effective, today, kept), [effective, today, kept]);
+  const { effective, toggle, kept } = useTodoDoneToggle(todos, setActionError);
+  const lines = useMemo(() => dueTodoLines(effective, today, kept), [effective, today, kept]);
   const summary = dashboardTodoSummary(effective, today);
-  const shown = lines.slice(0, VISIBLE_LINES);
-  const more = lines.length - shown.length;
+  // 5줄 제한은 안 끝낸 일에만 — 방금 체크한 일(맨 아래 회색)은 늘 보여 되돌릴 수 있게
+  const left = lines.filter((l) => !l.todo.done);
+  const shown = [...left.slice(0, VISIBLE_LINES), ...lines.filter((l) => l.todo.done)];
+  const more = left.length - Math.min(left.length, VISIBLE_LINES);
   const todayTotal = effective.filter((t) => t.todo_date === today).length;
 
   if (!canEdit && lines.length === 0 && !error) return null;
-
-  function check(todo: Todo) {
-    if (!todo.done) setKeep((k) => new Map(k).set(todo.id, { ...todo, done: true }));
-    void toggle(todo);
-  }
 
   async function moveToToday(todo: Todo) {
     setActionError(null);
@@ -93,7 +87,7 @@ export function DashboardTodoPanel({
                       type="checkbox"
                       checked={todo.done}
                       disabled={!canEdit}
-                      onChange={() => check(todo)}
+                      onChange={() => void toggle(todo)}
                       aria-label={`${label} 끝냄`}
                       className="block h-5 w-5 accent-slate-900"
                     />

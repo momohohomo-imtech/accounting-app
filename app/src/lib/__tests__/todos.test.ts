@@ -10,11 +10,12 @@ import {
   isTodoDate,
   mergeTodos,
   normalizeTodoContent,
-  overdueTodos,
   relativeDayName,
   shiftMonth,
   shortTodoDate,
-  dashboardTodoLines,
+  doneLast,
+  dueTodoLines,
+  withKept,
   dashboardTodoSummary,
   todoContentProblem,
   todoDateLabel,
@@ -101,7 +102,21 @@ test("지난 일: 오늘보다 앞 날짜 · 체크 안 한 것만, 오래된 �
     todo("2026-11-29", "가짜 오늘"),
     todo("2026-12-01", "가짜 다음 달"),
   ];
-  assert.deepEqual(overdueTodos(list, "2026-11-29").map((t) => t.content), ["가짜 지난주 안 함", "가짜 어제 안 함"]);
+  const late = dueTodoLines(list, "2026-11-29", new Map()).filter((l) => l.late);
+  assert.deepEqual(late.map((l) => l.todo.content), ["가짜 지난주 안 함", "가짜 어제 안 함"]);
+});
+
+test("끝낸 일은 아래로: 안 끝낸 일(순서대로) 다음 끝낸 일(순서대로), 체크를 끄면 원래 자리로", () => {
+  const a = todo("2026-11-29", "가짜 첫째");
+  const b = todo("2026-11-29", "가짜 둘째");
+  const c = todo("2026-11-29", "가짜 셋째");
+  const checked = [{ ...a, done: true }, b, { ...c, done: true }];
+  assert.deepEqual(doneLast(checked).map((t) => t.content), ["가짜 둘째", "가짜 첫째", "가짜 셋째"]);
+  assert.deepEqual(doneLast([a, b, c]).map((t) => t.content), ["가짜 첫째", "가짜 둘째", "가짜 셋째"]);
+  // 남겨 둔 체크(keep)는 목록에 없을 때만 더함
+  const kept = new Map([[a.id, { ...a, done: true }]]);
+  assert.equal(withKept([a], kept).find((t) => t.id === a.id)?.done, false);
+  assert.equal(withKept([], kept)[0].done, true);
 });
 
 test("대시보드 할 일 창: 오늘 남은 일(등록 순서) → 지난 날 안 끝낸 일(오래된 날짜 먼저), 끝낸 일·내일 이후는 뺌", () => {
@@ -112,7 +127,7 @@ test("대시보드 할 일 창: 오늘 남은 일(등록 순서) → 지난 날 
   const lateNew = todo("2026-11-27", "가짜 그저께 일");
   const lateOld = todo("2026-11-02", "가짜 이달 초 일");
   const tomorrow = todo("2026-11-30", "가짜 내일 일");
-  const lines = dashboardTodoLines([b, lateNew, doneToday, a, tomorrow, lateOld], today, new Map());
+  const lines = dueTodoLines([b, lateNew, doneToday, a, tomorrow, lateOld], today, new Map());
   assert.deepEqual(
     lines.map((l) => [l.todo.content, l.late]),
     [
@@ -125,29 +140,35 @@ test("대시보드 할 일 창: 오늘 남은 일(등록 순서) → 지난 날 
   assert.equal(dashboardTodoSummary([b, lateNew, doneToday, a, tomorrow, lateOld], today), "3건 중 1건 완료 · 지난 일 2건");
 });
 
-test("대시보드 할 일 창: 이 화면에서 방금 체크한 일은 그 자리에 남김(새로 불러온 목록에서 빠진 지난 일도)", () => {
+test("대시보드 할 일 창·지난 일 칸: 이 화면에서 방금 체크한 일은 맨 아래에 회색으로(새로 불러온 목록에서 빠진 지난 일도)", () => {
   const today = "2026-11-29";
-  const a = todo(today, "가짜 오늘 일", true);
+  const a = todo(today, "가짜 오늘 끝낸 일", true);
+  const b = todo(today, "가짜 오늘 남은 일");
   const late = todo("2026-11-20", "가짜 지난 일");
-  const lateChecked = { ...late, done: true };
+  const late2 = todo("2026-11-25", "가짜 지난 남은 일");
   // 오늘 일은 목록에 끝냄으로 남아 있고, 지난 일은 끝낸 뒤 새로 불러온 목록(안 끝낸 지난 일만)에서 빠짐
   const keep = new Map([
     [a.id, a],
-    [late.id, lateChecked],
+    [late.id, { ...late, done: true }],
   ]);
-  const lines = dashboardTodoLines([a], today, keep);
+  const lines = dueTodoLines([a, b, late2], today, keep);
   assert.deepEqual(
     lines.map((l) => [l.todo.content, l.todo.done, l.late]),
     [
-      ["가짜 오늘 일", true, false],
+      ["가짜 오늘 남은 일", false, false],
+      ["가짜 지난 남은 일", false, true],
+      ["가짜 오늘 끝낸 일", true, false],
       ["가짜 지난 일", true, true],
     ]
   );
-  // 목록에 있으면 목록 값이 먼저(체크를 되돌렸으면 안 끝냄으로)
-  const reopened = dashboardTodoLines([{ ...late, done: false }], today, keep);
-  assert.equal(reopened.find((l) => l.todo.id === late.id)?.todo.done, false);
+  // 체크를 되돌렸으면(목록에 안 끝냄으로 다시 옴) 안 끝낸 일 자리로
+  const reopened = dueTodoLines([a, b, late2, { ...late, done: false }], today, keep);
+  assert.deepEqual(
+    reopened.filter((l) => !l.todo.done).map((l) => l.todo.content),
+    ["가짜 오늘 남은 일", "가짜 지난 일", "가짜 지난 남은 일"]
+  );
   // 남긴 것이 없으면 끝낸 일은 안 보임
-  assert.deepEqual(dashboardTodoLines([a], today, new Map()), []);
+  assert.deepEqual(dueTodoLines([a], today, new Map()), []);
 });
 
 test("대시보드 할 일 창 머리 줄·짧은 날짜", () => {

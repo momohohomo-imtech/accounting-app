@@ -113,11 +113,6 @@ export function calendarCellLines(todos: Todo[], max: number): { shown: Todo[]; 
   return { shown, more: ordered.length - shown.length };
 }
 
-/** 지난 날 안 끝낸 일 — 오늘보다 앞 날짜이고 체크 안 한 것, 오래된 날짜 먼저 */
-export function overdueTodos(todos: Todo[], today: string): Todo[] {
-  return todos.filter((t) => !t.done && t.todo_date < today).sort(compareTodo);
-}
-
 /** 달력 한 줄·확인창·대시보드에 쓰는 한 줄 내용(여러 줄은 " / "로 이음 — 작업일지 달력과 같게) */
 export function todoOneLine(content: string): string {
   return workTitleOneLine(content);
@@ -134,21 +129,41 @@ export function shortTodoDate(date: string, today: string): string {
   return date.slice(0, 4) === today.slice(0, 4) ? md : `${date.slice(0, 4)}/${md}`;
 }
 
-export type DashboardTodoLine = { todo: Todo; late: boolean };
+/**
+ * 끝낸 일은 아래로(11/30 사용자 요청 "작업이 끝나 체크를 하면 하단으로 정렬") — 안 끝낸 일(순서대로) 다음 끝낸 일(순서대로). 체크하면 바로
+ * 아래로 내려가고, 체크를 끄면 안 끝낸 일 사이 원래 자리로. 할 일 탭 날짜 목록.
+ */
+export function doneLast<T extends Pick<Todo, "id" | "todo_date" | "sort_order" | "created_at" | "done">>(todos: T[]): T[] {
+  const sorted = [...todos].sort(compareTodo);
+  return [...sorted.filter((t) => !t.done), ...sorted.filter((t) => t.done)];
+}
 
 /**
- * 대시보드 할 일 창(11/29 사용자 요청 "대시보드 위에 오늘 할 일과 지난 일들을 볼 수 있는 창") 줄 — 오늘 남은 일(등록 순서) → 지난 날 안
- * 끝낸 일(오래된 날짜 먼저). 끝낸 일은 빼되 이 화면에서 방금 체크한 일(keep)은 그 자리에 남김(잘못 눌렀으면 다시 눌러 되돌리게) — 끝낸
- * 지난 일은 새로 불러온 목록에서 빠지므로 keep에 남긴 것으로. 내일 이후 할 일은 안 넣음.
+ * 이 화면에서 방금 끝냄으로 체크한 할 일(keep — 체크할 때 모습)을 목록에 더함 — 끝낸 지난 일은 "안 끝낸 지난 일" 조회에서 빠져 새로 불러온
+ * 목록에 없으므로. 목록에 있으면 목록 값이 먼저(체크를 되돌렸으면 안 끝냄으로).
  */
-export function dashboardTodoLines(todos: Todo[], today: string, keep: ReadonlyMap<string, Todo>): DashboardTodoLine[] {
+export function withKept(todos: Todo[], keep: ReadonlyMap<string, Todo>): Todo[] {
   const byId = new Map(todos.map((t) => [t.id, t]));
   for (const [id, t] of keep) if (!byId.has(id)) byId.set(id, t);
-  const visible = [...byId.values()].filter((t) => t.todo_date <= today && (!t.done || keep.has(t.id))).sort(compareTodo);
-  return [
-    ...visible.filter((t) => t.todo_date === today).map((todo) => ({ todo, late: false })),
-    ...visible.filter((t) => t.todo_date < today).map((todo) => ({ todo, late: true })),
+  return [...byId.values()];
+}
+
+export type DueTodoLine = { todo: Todo; late: boolean };
+
+/**
+ * 오늘까지 할 일 줄(대시보드 할 일 창·할 일 탭 "지난 날 안 끝낸 일" 칸) — 안 끝낸 일 먼저: 오늘(등록 순서) → 지난 날(오래된 날짜 먼저),
+ * 그 아래 이 화면에서 방금 체크한 일(keep — 같은 순서, 회색으로 남겨 다시 눌러 되돌리게). 처음부터 끝낸 일·내일 이후 할 일은 안 넣음.
+ */
+export function dueTodoLines(todos: Todo[], today: string, keep: ReadonlyMap<string, Todo>): DueTodoLine[] {
+  const due = withKept(todos, keep).filter((t) => t.todo_date <= today && (!t.done || keep.has(t.id)));
+  const ordered = (list: Todo[]) => [
+    ...list.filter((t) => t.todo_date === today).sort(compareTodo),
+    ...list.filter((t) => t.todo_date < today).sort(compareTodo),
   ];
+  return [...ordered(due.filter((t) => !t.done)), ...ordered(due.filter((t) => t.done))].map((todo) => ({
+    todo,
+    late: todo.todo_date < today,
+  }));
 }
 
 /** 대시보드 할 일 창 머리 줄 — "3건 중 1건 완료 · 지난 일 2건"(오늘 할 일이 없으면 지난 일만, 둘 다 없으면 null) */
