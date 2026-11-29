@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useMemo, useRef, useState } from "react";
+import { useCallback, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { buildMonthGrid, WEEKDAY_LABELS } from "@/lib/calendar";
 import { cx } from "@/lib/cx";
@@ -69,6 +69,39 @@ export function TodoMonthNav({ year, month, today }: { year: number; month: numb
   );
 }
 
+/**
+ * 체크(끝냄) 바로 저장 — 누르면 바로 보이고(저장이 실패하면 되돌리고 안내), 서버에서 새 목록이 오면 그 값으로. 할 일 탭·대시보드 할 일
+ * 창이 같이 씀. doneOf는 목록에 없는 할 일(대시보드에 남겨 둔 방금 체크한 일)에도 누른 값을 보여 줄 때.
+ */
+export function useTodoDoneToggle(todos: Todo[], onError: (message: string | null) => void) {
+  const pending = useGlobalPending();
+  const [doneOverride, setDoneOverride] = useState<Record<string, boolean>>({});
+  const [prevTodos, setPrevTodos] = useState(todos);
+  if (prevTodos !== todos) {
+    setPrevTodos(todos);
+    setDoneOverride({});
+  }
+  const doneOf = useCallback((t: Todo) => (t.id in doneOverride ? doneOverride[t.id] : t.done), [doneOverride]);
+  const effective = useMemo(() => todos.map((t) => (t.id in doneOverride ? { ...t, done: doneOverride[t.id] } : t)), [todos, doneOverride]);
+
+  async function toggle(todo: Todo) {
+    const next = !doneOf(todo);
+    setDoneOverride((o) => ({ ...o, [todo.id]: next }));
+    onError(null);
+    const result = await pending.run(() => setTodoDone({ id: todo.id, done: next }));
+    if (result?.error) {
+      setDoneOverride((o) => {
+        const rest = { ...o };
+        delete rest[todo.id];
+        return rest;
+      });
+      onError(result.error);
+    }
+  }
+
+  return { effective, toggle, doneOf };
+}
+
 export function TodoBoard({
   year,
   month,
@@ -82,23 +115,12 @@ export function TodoBoard({
   todos: Todo[];
   canEdit: boolean;
 }) {
-  const pending = useGlobalPending();
   const [selected, setSelected] = useState(today);
-  // 체크는 바로 보이게(저장이 실패하면 되돌림) — 서버에서 새 목록이 오면 그 값으로
-  const [doneOverride, setDoneOverride] = useState<Record<string, boolean>>({});
-  const [prevTodos, setPrevTodos] = useState(todos);
-  if (prevTodos !== todos) {
-    setPrevTodos(todos);
-    setDoneOverride({});
-  }
   const [error, setError] = useState<string | null>(null);
   const [showAllOverdue, setShowAllOverdue] = useState(false);
   const panelRef = useRef<HTMLElement>(null);
-
-  const effective = useMemo(
-    () => todos.map((t) => (t.id in doneOverride ? { ...t, done: doneOverride[t.id] } : t)),
-    [todos, doneOverride]
-  );
+  // 체크는 바로 보이게(저장이 실패하면 되돌림) — 서버에서 새 목록이 오면 그 값으로
+  const { effective, toggle } = useTodoDoneToggle(todos, setError);
   const byDate = useMemo(() => todosByDate(effective), [effective]);
   const overdue = useMemo(() => overdueTodos(effective, today), [effective, today]);
   const weeks = useMemo(() => buildMonthGrid(year, month), [year, month]);
@@ -108,21 +130,6 @@ export function TodoBoard({
   const progress = dayProgress(dayTodos);
   const relative = relativeDayName(selected, today);
   const shownOverdue = showAllOverdue ? overdue : overdue.slice(0, OVERDUE_VISIBLE);
-
-  async function toggle(todo: Todo) {
-    const next = !todo.done;
-    setDoneOverride((o) => ({ ...o, [todo.id]: next }));
-    setError(null);
-    const result = await pending.run(() => setTodoDone({ id: todo.id, done: next }));
-    if (result?.error) {
-      setDoneOverride((o) => {
-        const rest = { ...o };
-        delete rest[todo.id];
-        return rest;
-      });
-      setError(result.error);
-    }
-  }
 
   function select(date: string) {
     setSelected(date);
@@ -491,7 +498,8 @@ function TodoRow({
   );
 }
 
-function TodoAddBox({ date, today }: { date: string; today: string }) {
+/** 새 할 일 칸 — 할 일 탭(고른 날)·대시보드 할 일 창(오늘)이 같이 씀 */
+export function TodoAddBox({ date, today }: { date: string; today: string }) {
   const pending = useGlobalPending();
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);

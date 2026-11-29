@@ -13,9 +13,10 @@ import {
   overdueTodos,
   relativeDayName,
   shiftMonth,
+  shortTodoDate,
+  dashboardTodoLines,
+  dashboardTodoSummary,
   todoContentProblem,
-  todoDashboardSummary,
-  todoDashboardText,
   todoDateLabel,
   todosByDate,
   type Todo,
@@ -103,30 +104,60 @@ test("지난 일: 오늘보다 앞 날짜 · 체크 안 한 것만, 오래된 �
   assert.deepEqual(overdueTodos(list, "2026-11-29").map((t) => t.content), ["가짜 지난주 안 함", "가짜 어제 안 함"]);
 });
 
-test("대시보드 한 줄: 오늘 남은 일(앞 2개 내용) · 지난 날 안 끝낸 일, 없으면 줄 없음", () => {
+test("대시보드 할 일 창: 오늘 남은 일(등록 순서) → 지난 날 안 끝낸 일(오래된 날짜 먼저), 끝낸 일·내일 이후는 뺌", () => {
   const today = "2026-11-29";
-  const s = todoDashboardSummary(
+  const b = todo(today, "가짜 오늘 둘째");
+  const a = todo(today, "가짜 오늘 첫째", false, { created_at: "2026-10-01T00:00:00Z" });
+  const doneToday = todo(today, "가짜 오늘 끝냄", true);
+  const lateNew = todo("2026-11-27", "가짜 그저께 일");
+  const lateOld = todo("2026-11-02", "가짜 이달 초 일");
+  const tomorrow = todo("2026-11-30", "가짜 내일 일");
+  const lines = dashboardTodoLines([b, lateNew, doneToday, a, tomorrow, lateOld], today, new Map());
+  assert.deepEqual(
+    lines.map((l) => [l.todo.content, l.late]),
     [
-      todo(today, "가짜 자재 발주\n2층"),
-      todo(today, "가짜 견적서 보내기"),
-      todo(today, "가짜 아주 긴 할 일 내용이 스무 글자를 넘어가는 경우"),
-      todo(today, "가짜 끝냄", true),
-      todo("2026-11-27", "가짜 지난 일"),
-      todo("2026-11-30", "가짜 내일"),
-    ],
-    today
+      ["가짜 오늘 첫째", false],
+      ["가짜 오늘 둘째", false],
+      ["가짜 이달 초 일", true],
+      ["가짜 그저께 일", true],
+    ]
   );
-  assert.deepEqual(s, { todayLeft: 3, overdue: 1, preview: ["가짜 자재 발주 / 2층", "가짜 견적서 보내기"] });
-  assert.equal(todoDashboardText(s), "오늘 3건 남음(가짜 자재 발주 / 2층 · 가짜 견적서 보내기 외 1건) · 지난 날 안 끝낸 일 1건");
-  assert.equal(todoDashboardText({ todayLeft: 1, overdue: 0, preview: ["가짜 하나"] }), "오늘 1건 남음(가짜 하나)");
-  assert.equal(todoDashboardText({ todayLeft: 0, overdue: 2, preview: [] }), "지난 날 안 끝낸 일 2건");
-  assert.equal(todoDashboardText({ todayLeft: 0, overdue: 0, preview: [] }), null);
-  // 조회 순서와 상관없이 등록한 순서로 앞 2개
-  const first = todo(today, "가짜 먼저 등록");
-  const second = todo(today, "가짜 나중 등록");
-  assert.deepEqual(todoDashboardSummary([second, first], today).preview, ["가짜 먼저 등록", "가짜 나중 등록"]);
-  const long = todoDashboardSummary([todo(today, "가".repeat(30))], today);
-  assert.equal(long.preview[0], `${"가".repeat(20)}…`);
+  assert.equal(dashboardTodoSummary([b, lateNew, doneToday, a, tomorrow, lateOld], today), "3건 중 1건 완료 · 지난 일 2건");
+});
+
+test("대시보드 할 일 창: 이 화면에서 방금 체크한 일은 그 자리에 남김(새로 불러온 목록에서 빠진 지난 일도)", () => {
+  const today = "2026-11-29";
+  const a = todo(today, "가짜 오늘 일", true);
+  const late = todo("2026-11-20", "가짜 지난 일");
+  const lateChecked = { ...late, done: true };
+  // 오늘 일은 목록에 끝냄으로 남아 있고, 지난 일은 끝낸 뒤 새로 불러온 목록(안 끝낸 지난 일만)에서 빠짐
+  const keep = new Map([
+    [a.id, a],
+    [late.id, lateChecked],
+  ]);
+  const lines = dashboardTodoLines([a], today, keep);
+  assert.deepEqual(
+    lines.map((l) => [l.todo.content, l.todo.done, l.late]),
+    [
+      ["가짜 오늘 일", true, false],
+      ["가짜 지난 일", true, true],
+    ]
+  );
+  // 목록에 있으면 목록 값이 먼저(체크를 되돌렸으면 안 끝냄으로)
+  const reopened = dashboardTodoLines([{ ...late, done: false }], today, keep);
+  assert.equal(reopened.find((l) => l.todo.id === late.id)?.todo.done, false);
+  // 남긴 것이 없으면 끝낸 일은 안 보임
+  assert.deepEqual(dashboardTodoLines([a], today, new Map()), []);
+});
+
+test("대시보드 할 일 창 머리 줄·짧은 날짜", () => {
+  const today = "2026-11-29";
+  assert.equal(dashboardTodoSummary([], today), null);
+  assert.equal(dashboardTodoSummary([todo("2026-11-28", "가짜 지난 일")], today), "지난 일 1건");
+  assert.equal(dashboardTodoSummary([todo(today, "가짜 끝냄", true)], today), "1건 중 1건 완료");
+  assert.equal(dashboardTodoSummary([todo("2026-11-28", "가짜 끝낸 지난 일", true)], today), null);
+  assert.equal(shortTodoDate("2026-11-27", today), "11/27(금)");
+  assert.equal(shortTodoDate("2025-12-31", today), "2025/12/31(수)");
 });
 
 test("지우기 확인 글·앞뒤 달", () => {
