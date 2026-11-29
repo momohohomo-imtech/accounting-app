@@ -65,6 +65,8 @@ export const BACKUP_TABLES = [
   // 108 SQL — 고정지출 자동 등록 항목 + 달마다 올린 기록(같은 달 두 번 안 올리는 표시 — 복원 뒤에도 이미 올린 달은 다시 안 올라감).
   "recurring_expenses",
   "recurring_expense_posts",
+  // 111 SQL — 할 일 달력(작업일지 "할 일" 탭, 다른 표와 연결 없음).
+  "todos",
 ];
 
 // 표마다 겹치지 않게 나눠 받을 고유 칸(대부분 id).

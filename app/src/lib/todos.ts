@@ -1,0 +1,175 @@
+import { workTitleOneLine } from "@/lib/workLogSummary";
+
+// 할 일 달력(111 SQL todos, 11/29 사용자 요청 "작업일지처럼 달력에 TODO 달력 — 체크박스로 진행한 일 체크, 달력 위에 오늘 할 일,
+// 날짜를 고르면 그날 내용을 자세히 보거나 수정") — 작업일지 "할 일" 탭·저장(서버)·대시보드 한 줄이 같이 쓰는 계산.
+// 날짜는 한국 날짜 "YYYY-MM-DD" 글자 그대로 비교(같은 모양이라 글자 순서 = 날짜 순서). 검사: todos.test.ts
+
+export type Todo = {
+  id: string;
+  todo_date: string;
+  content: string;
+  done: boolean;
+  done_at: string | null;
+  sort_order: number;
+  created_at: string;
+};
+
+export const TODO_SELECT = "id, todo_date, content, done, done_at, sort_order, created_at";
+
+/** 한 줄 내용 최대 글자 수(111 SQL 제약과 같게) */
+export const TODO_CONTENT_MAX = 1000;
+
+/** 저장할 내용 — 줄바꿈은 "\n"으로(폼으로 보내면 브라우저가 "\r\n"으로 바꿈), 앞뒤 빈칸·빈 줄은 뺌 */
+export function normalizeTodoContent(text: string): string {
+  return String(text ?? "")
+    .replace(/\r\n?/g, "\n")
+    .trim();
+}
+
+/** 내용 확인 — 비었거나 너무 길면 안내 문구, 괜찮으면 null(normalizeTodoContent를 거친 글자로) */
+export function todoContentProblem(content: string): string | null {
+  if (!content) return "할 일을 적어 주세요.";
+  if (content.length > TODO_CONTENT_MAX) return `할 일은 ${TODO_CONTENT_MAX.toLocaleString("ko-KR")}자까지 적을 수 있습니다.`;
+  return null;
+}
+
+/** 있는 날짜인지("2026-02-30"·"2026-13-01"은 아님) */
+export function isTodoDate(value: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value ?? ""));
+  if (!m) return false;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  if (y < 1900 || y > 9999) return false;
+  const date = new Date(Date.UTC(y, mo - 1, d));
+  return date.getUTCFullYear() === y && date.getUTCMonth() === mo - 1 && date.getUTCDate() === d;
+}
+
+const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
+
+function dayNumber(date: string): number {
+  return Math.round(Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, Number(date.slice(8, 10))) / 86_400_000);
+}
+
+/** b − a 날짜 수(같은 날 0, a가 하루 앞이면 1) */
+export function daysBetween(a: string, b: string): number {
+  return dayNumber(b) - dayNumber(a);
+}
+
+/** 날짜 + n일 */
+export function addDays(date: string, n: number): string {
+  return new Date((dayNumber(date) + n) * 86_400_000).toISOString().slice(0, 10);
+}
+
+/** "11월 29일(토)" — 오늘과 해가 다르면 "2025년 11월 29일(토)" */
+export function todoDateLabel(date: string, today: string): string {
+  const weekday = WEEKDAYS[new Date(dayNumber(date) * 86_400_000).getUTCDay()];
+  const md = `${Number(date.slice(5, 7))}월 ${Number(date.slice(8, 10))}일(${weekday})`;
+  return date.slice(0, 4) === today.slice(0, 4) ? md : `${date.slice(0, 4)}년 ${md}`;
+}
+
+/** 오늘·어제·내일이면 그 이름, 아니면 null */
+export function relativeDayName(date: string, today: string): string | null {
+  const diff = daysBetween(today, date);
+  return diff === 0 ? "오늘" : diff === -1 ? "어제" : diff === 1 ? "내일" : null;
+}
+
+/** 같은 날 안 순서 — 순서 칸 → 등록 시각 → id(등록한 순서대로, 체크해도 자리가 안 바뀜) */
+export function compareTodo(
+  a: Pick<Todo, "id" | "todo_date" | "sort_order" | "created_at">,
+  b: Pick<Todo, "id" | "todo_date" | "sort_order" | "created_at">
+): number {
+  if (a.todo_date !== b.todo_date) return a.todo_date < b.todo_date ? -1 : 1;
+  if (a.sort_order !== b.sort_order) return a.sort_order - b.sort_order;
+  if (a.created_at !== b.created_at) return a.created_at < b.created_at ? -1 : 1;
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+/** 여러 번 나눠 불러온 목록(그 달·오늘·지난 일)을 하나로 — 같은 할 일은 한 번만, 날짜·순서대로 */
+export function mergeTodos(...lists: Todo[][]): Todo[] {
+  const byId = new Map<string, Todo>();
+  for (const list of lists) for (const t of list) byId.set(t.id, t);
+  return [...byId.values()].sort(compareTodo);
+}
+
+/** 날짜별로 — 같은 날 안은 compareTodo 순서 */
+export function todosByDate(todos: Todo[]): Map<string, Todo[]> {
+  const map = new Map<string, Todo[]>();
+  for (const t of [...todos].sort(compareTodo)) {
+    const list = map.get(t.todo_date) ?? [];
+    list.push(t);
+    map.set(t.todo_date, list);
+  }
+  return map;
+}
+
+/** 그날 끝낸 수·전체 수 */
+export function dayProgress(todos: Pick<Todo, "done">[]): { done: number; total: number } {
+  return { done: todos.filter((t) => t.done).length, total: todos.length };
+}
+
+/** 달력 칸에 보일 줄 — 안 끝낸 일 먼저(그 안에서는 등록 순서), max줄까지 + 못 보인 수 */
+export function calendarCellLines(todos: Todo[], max: number): { shown: Todo[]; more: number } {
+  const ordered = [...todos.filter((t) => !t.done), ...todos.filter((t) => t.done)];
+  const shown = ordered.slice(0, Math.max(0, max));
+  return { shown, more: ordered.length - shown.length };
+}
+
+/** 지난 날 안 끝낸 일 — 오늘보다 앞 날짜이고 체크 안 한 것, 오래된 날짜 먼저 */
+export function overdueTodos(todos: Todo[], today: string): Todo[] {
+  return todos.filter((t) => !t.done && t.todo_date < today).sort(compareTodo);
+}
+
+/** 달력 한 줄·확인창·대시보드에 쓰는 한 줄 내용(여러 줄은 " / "로 이음 — 작업일지 달력과 같게) */
+export function todoOneLine(content: string): string {
+  return workTitleOneLine(content);
+}
+
+function clip(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, max)}…` : text;
+}
+
+export type TodoDashboardSummary = { todayLeft: number; overdue: number; preview: string[] };
+
+/**
+ * 대시보드 "일정·확인 사항" 한 줄 — 안 끝낸 일(오늘 날짜까지 불러온 것) 중 오늘 남은 수·지난 날 안 끝낸 수, 오늘 남은 일 앞 2개(한 줄,
+ * 20자까지). 내일 이후 할 일은 세지 않음.
+ */
+export function todoDashboardSummary(
+  undone: Pick<Todo, "id" | "todo_date" | "content" | "done" | "sort_order" | "created_at">[],
+  today: string
+): TodoDashboardSummary {
+  // 오늘 남은 일 앞 2개는 "할 일" 탭과 같은 순서(등록한 순서)로 — 조회 순서에 기대지 않음
+  const left = undone.filter((t) => !t.done).sort(compareTodo);
+  const todays = left.filter((t) => t.todo_date === today);
+  return {
+    todayLeft: todays.length,
+    overdue: left.filter((t) => t.todo_date < today).length,
+    preview: todays.slice(0, 2).map((t) => clip(todoOneLine(t.content), 20)),
+  };
+}
+
+/** 대시보드 한 줄 글자 — 없으면 null(줄을 안 보임) */
+export function todoDashboardText(s: TodoDashboardSummary): string | null {
+  const parts: string[] = [];
+  if (s.todayLeft > 0) {
+    const rest = s.todayLeft - s.preview.length;
+    parts.push(`오늘 ${s.todayLeft}건 남음(${s.preview.join(" · ")}${rest > 0 ? ` 외 ${rest}건` : ""})`);
+  }
+  if (s.overdue > 0) parts.push(`지난 날 안 끝낸 일 ${s.overdue}건`);
+  return parts.length ? parts.join(" · ") : null;
+}
+
+/** 지운다고 묻는 확인 글 — 무엇을 지우는지 한 줄(길면 40자까지) */
+export function deleteTodoMessage(todo: Pick<Todo, "content" | "todo_date">, today: string): string {
+  return `${todoDateLabel(todo.todo_date, today)} 할 일을 지웁니다.\n\n${clip(todoOneLine(todo.content), 40)}`;
+}
+
+/** 할 일 탭 주소 — 달을 바꿔도 탭 그대로 */
+export function todoTabHref(year: number, month: number): string {
+  return `/worklogs?tab=todo&year=${year}&month=${month}`;
+}
+
+/** 앞·뒤 달 */
+export function shiftMonth(year: number, month: number, delta: number): { year: number; month: number } {
+  const index = year * 12 + (month - 1) + delta;
+  return { year: Math.floor(index / 12), month: (index % 12) + 1 };
+}

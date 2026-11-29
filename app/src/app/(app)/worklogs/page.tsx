@@ -18,12 +18,17 @@ import { monthRange, monthRangeLabel } from "@/lib/dateRange";
 import { cx } from "@/lib/cx";
 import type { WorkLog } from "@/lib/types";
 import { fetchAllRows, fetchAllData } from "@/lib/supabaseFetchAll";
-import { nowKst } from "@/lib/kstDate";
+import { nowKst, nowKstParts } from "@/lib/kstDate";
 import { loadTripProjectDocs } from "@/lib/tripLogDocs";
+import { getCurrentRole } from "@/lib/currentRole";
+import { loadTodoBoard, todoTableReady } from "@/lib/todoLoad";
+import { TodoBoard, TodoMonthNav } from "@/components/TodoBoard";
 
 const HOLIDAY_TITLE = "휴무";
+// 탭 순서: 작업일지 · 할 일 · 출장일지(11/29 사용자 결정). "할 일"은 111 SQL 실행 전엔 숨김.
 const TABS = [
   { key: "calendar", label: "작업일지" },
+  { key: "todo", label: "할 일" },
   { key: "trip", label: "출장일지" },
 ];
 const TRIP_FLOOR_YEAR = 2026;
@@ -43,17 +48,63 @@ export default async function WorkLogsPage({
   }>;
 }) {
   const { tab, year, month, day, printSummary, site, open } = await searchParams;
-  const activeTab = tab === "trip" ? "trip" : "calendar";
+  const todoReady = await todoTableReady(await createClient());
+  const tabs = todoReady ? TABS : TABS.filter((t) => t.key !== "todo");
+  const activeTab = tab === "trip" ? "trip" : tab === "todo" && todoReady ? "todo" : "calendar";
 
   return (
     <div className="space-y-4">
       <div className="print:hidden">
-        <PageTabs basePath="/worklogs" tabs={TABS} active={activeTab} />
+        <PageTabs basePath="/worklogs" tabs={tabs} active={activeTab} />
       </div>
       {activeTab === "trip" ? (
         <BusinessTripSection year={year} month={month} site={site} open={open} />
+      ) : activeTab === "todo" ? (
+        <TodoSection year={year} month={month} />
       ) : (
         <WorkLogCalendarSection year={year} month={month} day={day} printSummary={printSummary} />
+      )}
+    </div>
+  );
+}
+
+// 할 일 달력(111 SQL todos, 11/29 사용자 요청) — 맨 위는 오늘(날짜를 누르면 그날) 할 일, 아래는 그 달 달력. 모든 계정이 같이 보고
+// 관리자·직원만 고침(조회 전용은 보기만, 세무사는 이 화면에 못 들어옴 — 미들웨어).
+async function TodoSection({ year, month }: { year?: string; month?: string }) {
+  const now = nowKst();
+  const today = nowKstParts().date;
+  const y = Number(year);
+  const m = Number(month);
+  const selectedYear = Number.isInteger(y) && y >= 1900 && y <= 9999 ? y : now.year;
+  const selectedMonth = Number.isInteger(m) && m >= 1 && m <= 12 ? m : now.month;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const monthStart = `${selectedYear}-${pad(selectedMonth)}-01`;
+  const monthEnd = `${selectedYear}-${pad(selectedMonth)}-${pad(new Date(selectedYear, selectedMonth, 0).getDate())}`;
+  const supabase = await createClient();
+  const [{ todos, error }, role] = await Promise.all([
+    loadTodoBoard(supabase, { from: monthStart, to: monthEnd, today }),
+    getCurrentRole(),
+  ]);
+  const canEdit = role === "admin" || role === "staff";
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-2xl font-bold text-slate-900">할 일</h1>
+        <TodoMonthNav year={selectedYear} month={selectedMonth} today={today} />
+      </div>
+      {error ? (
+        <p className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">할 일을 불러오지 못했습니다: {error}</p>
+      ) : (
+        // 달을 바꾸면 새로 그림(맨 위 칸은 다시 오늘) — 쓰던 할 일은 달 이동 링크에서 저장할지 먼저 물어봄
+        <TodoBoard
+          key={`${selectedYear}-${selectedMonth}`}
+          year={selectedYear}
+          month={selectedMonth}
+          today={today}
+          todos={todos}
+          canEdit={canEdit}
+        />
       )}
     </div>
   );
