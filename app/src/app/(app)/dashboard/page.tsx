@@ -49,6 +49,8 @@ import { ReceivableAgingTable } from "@/components/ReceivableAgingTable";
 import { RecentTransactionsTable, type RecentTxRow } from "@/components/RecentTransactionsTable";
 import { findDuplicateCandidates, splitDismissed, uncategorizedPurchases } from "@/lib/ledgerCheck";
 import { loadDuplicateDismissals } from "@/lib/duplicateDismissalLoad";
+import { loadTodoDashboard } from "@/lib/todoLoad";
+import { todoDashboardText } from "@/lib/todos";
 import { unbilledRemainingByGroup } from "@/lib/projectProfit";
 import { businessMonthsIn, firstBusinessYear } from "@/lib/businessYear";
 
@@ -195,6 +197,7 @@ export default async function DashboardPage({
     { data: firstSale },
     groupedRows,
     duplicateDismissals,
+    todoSummary,
   ] = await Promise.all([
     fetchAllRows<Transaction>((from, to) =>
       supabase
@@ -281,6 +284,8 @@ export default async function DashboardPage({
     ).catch(() => [] as { id: string; payment_group_id: string }[]),
     // 장부 점검 탭에서 "실제로 두 번 산 게 맞다"고 숨긴 중복 의심 묶음(106 SQL) — 알림 건수에서도 뺌. 실행 전·못 읽으면 숨김 없이 셈.
     loadDuplicateDismissals(supabase),
+    // 할 일 달력(111 SQL, 작업일지 "할 일" 탭)의 오늘까지 안 끝낸 일 — 실행 전·못 읽으면 null(일정·확인 사항에 줄 없음).
+    loadTodoDashboard(supabase, todayKey),
   ]);
   const yearProjects = yearProjectRows ?? [];
   const categoryById = new Map(((categoryRows ?? []) as ExpenseCategory[]).map((c) => [c.id, c]));
@@ -510,6 +515,9 @@ export default async function DashboardPage({
     Number(duplicateGroupCount + uncategorized.length > 0) +
     Number(yearEndRows.length > 0) +
     Number(stoppedFixed.length > 0);
+  // 할 일(11/29 사용자 결정 "대시보드 한 줄") — 오늘 남은 일·지난 날 안 끝낸 일이 있을 때만. 알림이 아니라 "확인 N건"에는 안 셈.
+  const todoText = todoSummary ? todoDashboardText(todoSummary) : null;
+  const todoLeft = todoSummary ? todoSummary.todayLeft + todoSummary.overdue : 0;
 
   return (
     <div className="space-y-3">
@@ -589,6 +597,7 @@ export default async function DashboardPage({
             <>
               {tasksSummary(monthTasks)}
               {checkCount > 0 && <span className="font-semibold text-amber-600">{` · 확인 ${checkCount}건`}</span>}
+              {todoLeft > 0 && <span>{` · 할 일 ${todoLeft}건`}</span>}
             </>
           }
         >
@@ -609,10 +618,15 @@ export default async function DashboardPage({
               </li>
             ))}
           </ul>
-          {(backup || showPrevYearFiling || checkCount > 0) && (
+          {(backup || showPrevYearFiling || checkCount > 0 || todoText) && (
             <div className="mt-3">
               <p className="text-xs font-semibold text-slate-700">확인 사항</p>
               <ul className="mt-1 space-y-1 text-xs">
+                {todoText && todoSummary && (
+                  <CheckItem href="/worklogs?tab=todo" label="할 일" tone={todoSummary.overdue > 0 ? "amber" : undefined}>
+                    {todoText}
+                  </CheckItem>
+                )}
                 {backup && (
                   <CheckItem
                     href="/backups"
