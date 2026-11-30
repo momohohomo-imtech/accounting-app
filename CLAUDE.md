@@ -24,7 +24,7 @@
   `UncategorizedPurchasesTable`, `TransactionHistoryTable`, `ProjectReceiptsTable`, 통합 보고서의 `ProjectsCombinedTable`·
   `CombinedCategorySection`·`CombinedAgencyTable`, `BankBalanceCheckPopup`(통장 잔액 확인 기록), `YearLockPanel`(잠긴 해),
   `ReceivableAgingTable`(오래된 외상매출금), `HometaxReconcilePanel`(홈택스 대조 결과), `ConstructionMemoList`(공사 메모),
-  `WorkSequenceList`(공사 작업 순서표), `FixedExpensePanel`(고정지출 지정 거래처·카테고리·후보), `RecentTransactionsTable`(대시보드 최근 등록 거래), `SortableSimpleTable`(보고서 분기별·월별 손익·매출처별 집계, 세무사 열람 표들·거래처 상세 팝업 — 합계 줄은 `footer`, 팝업 여는 이름 링크는 칸의 `href`, 휴대폰 고정 칸은 `stickyCol`), `SqlStatusTable`(백업 화면 SQL 실행 상태), `ProjectOverview`(보고서 프로젝트 한눈에 보기의 프로젝트별 표), `ProjectPoReport`(보고서 발주서 발급 현황))에
+  `WorkSequenceList`(공사 작업 순서표), `FixedExpensePanel`(고정지출 지정 거래처·카테고리·후보), `RecentTransactionsTable`(대시보드 최근 등록 거래), `SortableSimpleTable`(보고서 분기별·월별 손익·매출처별 집계, 세무사 열람 표들·거래처 상세 팝업 — 합계 줄은 `footer`, 팝업 여는 이름 링크는 칸의 `href`, 휴대폰 고정 칸은 `stickyCol`), `SqlStatusTable`(백업 화면 SQL 실행 상태), `ProjectOverview`(보고서 프로젝트 한눈에 보기의 프로젝트별 표), `ProjectPoReport`(보고서 발주서 발급 현황), `TodoRulesPanel`(할 일 탭 반복 할 일))에
   이 패턴이 적용돼 있음 — 새 표를 추가할 때 이 목록도 같이 업데이트할 것.
   (예외: `DailyWorkerUsageStatementTable`은 세무사 제출용 사용내역서 문서라
   근로자별 연속일 소계 순서가 고정돼야 해서 임의 정렬을 지원하지 않음 —
@@ -56,7 +56,7 @@
   `callWithRetry`, 화면엔 "연결이 끊겨 다시 보내는 중...", 11/23 사용자 "저장을 두 번 누르거나 인터넷 연결이 끊겼다는 안내"): 새로 넣는
   등록은 화면에서 정한 새 id로 넣을 때만(`lib/idempotentSave.ts` — `createNewIdKeeper`로 같은 내용이면 다시 눌러도 같은 id, 폼은 `new_id`
   칸·여러 줄은 줄마다 `new_id`, 서버는 `insertOnce`로 id가 이미 있으면 앞서 보낸 같은 요청이 저장한 것으로 보고 다시 안 넣음). 지금:
-  매입매출 새 등록(한 줄·여러 줄·여러 날짜), 고정지출 항목 추가(`CreatePanel`의 `idempotent`), 고정지출 지금 올리기(같은 달은 DB가 한 번만), 할 일 추가.
+  매입매출 새 등록(한 줄·여러 줄·여러 날짜), 고정지출 항목 추가(`CreatePanel`의 `idempotent`), 고정지출 지금 올리기(같은 달은 DB가 한 번만), 할 일 추가, 반복 할 일 추가.
   휴대폰에서 입력을 오래 한 뒤 저장하면 끊긴 연결로 나가 실패하거나 서버는 저장했는데 응답만 끊겨, 다시 누르면 두 번 들어갔음. 수정·삭제·
   다른 추가·엑셀 일괄 등록에 retry를 켜면 두 번 들어갈 수 있음(새 등록을 이 방식으로 바꿀 땐 서버 동작부터). 저장 실패 안내는 저장 단추
   가까이에 — 휴대폰은 긴 폼 맨 위 안내가 화면 밖이라 저장이 안 된 줄 모르고 다시 누름(`TransactionForm`의 `submitError`).
@@ -85,7 +85,7 @@
   - `router.push`만 부르는 단추는 가로채지 못하니 메모칸이 있는 화면의 이동은 링크로. 30분 자동 로그아웃(`IdleLogout`)은 묻지 않음.
   - 지금 등록된 칸: `PageMemo`(대시보드·매입매출·프로젝트·공사 관리), 메모장(새 메모·메모 수정), 공사 메모 팝업, 품질관리 노하우·공구 관련
     메모, 프로젝트 보고서 메모(닫기 단추는 "닫기" — 예전 "저장 후 닫기"는 묻지 않고 저장했음), 보고서 프로젝트 요약 메모, 통장 메모, 챙길
-    거래 메모, 공사 작업 순서표, 작업일지 내역 팝업 날짜 메모, 할 일 달력 새 할 일·수정 칸, 대시보드 할 일 창 새 할 일. 거래·견적·급여 등 문서 폼의 메모 칸은 아직 대상 아님(사용자에게 물어보고 넓힐 것).
+    거래 메모, 공사 작업 순서표, 작업일지 내역 팝업 날짜 메모, 할 일 달력 새 할 일·수정 칸, 대시보드 할 일 창 새 할 일, 할 일 탭 반복 할 일 추가·수정 칸(칸을 접을 때도 물음). 거래·견적·급여 등 문서 폼의 메모 칸은 아직 대상 아님(사용자에게 물어보고 넓힐 것).
 - **서버 액션은 실패를 `{ error }`로 돌려주고 화면에 보여 줄 것**(오류를 버리지 말 것 — 예전엔 직원·급여·메모 등에서 저장이
   실패해도 된 것처럼 보였음). 폼은 실패하면 닫지 말고 입력한 내용을 그대로 둘 것(`form action`은 끝나면 입력칸을 비우므로
   `onSubmit` + `preventDefault`, `MemoCreateForm` 예시). 체크칸처럼 바로 저장하는 칸은 실패하면 원래 값으로 되돌릴 것.
@@ -214,14 +214,14 @@
   외상 잔액(`credit`), 종합소득세(`tax`), 견적 금액·한글 금액(`quoteCalc`·`numberToKorean`),
   예상 미수액·프로젝트 받은 돈(`expectedReceivable`), 이익 예상(`projectProfit` — 대시보드·보고서 공통, 남은 달 고정지출 포함), 프로젝트 목록 하단 합계·통합
   보고서(`projectListTotals`), 엑셀 거래 읽기(`transactionExcel`), 작업일지 집계·내용 한 줄/줄바꿈 맞추기(`workLogSummary`), 출장일지 합계·보고서 작업일수 나눔·출장 투입 인원·근무일당 이익금·출장 횟수(`tripLog`), 보고서 출장 현황(`tripOverview`), 프로젝트 보고서 근무 달력(`workCalendar`), 보고서 프로젝트 한눈에 보기(`projectOverview`), 발주서 발급 현황(`projectPo`), 프로젝트 일괄 변경(`projectBulkEdit`), 매입장 한 결제 묶기(`paymentGroup`), 장부 점검(`ledgerCheck`), 거래 수정 이력 표시·일괄 변경 접기(`transactionHistory`), 백업
-  끝까지 담기(`backup`), 복원 막기·표 목록·나눠 올리기(`restore`), 백업 상태(`backupStatus`), 삭제 막기(`deleteGuard`), 급여 중복
+  끝까지 담기·반복 연결 맞추기(`backup`), 복원 막기·표 목록·나눠 올리기(`restore`), 백업 상태(`backupStatus`), 삭제 막기(`deleteGuard`), 급여 중복
   확인(`payrollDuplicates`), 긴 ID 목록 나눠 조회·자동완성 기간(`supabaseFetchAll`), 파일 올리기 규칙(`fileUpload`), 백업 자동
   정리(`backupRetention`), 제미나이 호출·오류 안내(`gemini`), 대표자 보험료 요율(`ownerSocialInsurance`), 통장 잔액 맞추기(`bankReconcile`),
   해 잠금 불러오기(`yearLock`), 오래된 외상매출금(`receivableAging`), 이번 달 신고·납부 일정(`annualTasks`), 홈택스 세금계산서
   대조(`hometaxReconcile`), 프로젝트 번호 순서(`projectCode`), 프로젝트 목록 상태 체크 저장(`projectStatusFilter`), 팝업 ESC 순서(`escapeStack`), 팝업 닫기 기록(`popupNavigation`), 메모 저장 확인(`unsavedChanges` — 떠나는 링크 판단·뒤로가기 되돌리기), 메모 한 장 엑셀(`memoExport`), 공사 작업 순서
   일정·예상(`workSequence`)·모아 보기(`workSequenceOverview`)·연도·현장 필터(`workSequenceFilter`), 고정지출 달 평균(`fixedExpense`), 고정지출 자동 등록 결제일·이번 달 상태·은행 겹침(`recurringExpense`), 자동 백업 실행 기록(`autoBackupStatus`), 저장 호출 실패 안내·자동으로 다시 보내기(`actionError`), 연결 끊김에 두 번 저장 막기(`idempotentSave`), 엑셀 장 이름 다듬기(`sheetName` — 거래처 이름에 "/" 등이 있으면 엑셀 받기가 아무 말 없이 안 됐음, `xlsxExport`가 모든 장에), 매입매출 위 반기 세금계산서(`taxInvoiceSummary`), 거래처별 이전 품목(`clientItemHistory`), 세무사 열람(`taxReview`), 사업 첫해(`businessYear`), 중간 업체 수수료(`intermediaryFee`), 공구명세서 이름 [ ] 메모(`toolNameNote`), 같은 날 순서·한 번에 넣는 줄의 등록 시각·넣은 순서 id(`entryOrder`), 매입매출 등록 여러 날짜(`multiDate`), 등록 품목 줄마다 프로젝트·카테고리·결제수단(`transactionLines`), 목록 기본 순서(`listOrder`),
   매입매출장 글자 검색(`ledgerSearch`), SQL 실행 상태(`sqlStatus`), 파일 저장 공간(`storageUsage`), 메모장 구분(`memoCategories`), 거래 일괄
-  변경 나눠 바꾸기(`bulkUpdate`)·일괄 변경 칸(`transactionBulkEdit`), 챙길 거래 창(`transactionWatch`)·수정 팝업 주소(`ledgerLinks`), 은행 → 장부 올리기·등록 취소 판단(`bankLedger`), 크론 비밀값 비교(`cronAuth`), 로그인 안내 문구(`loginError`), 일용직 사용내역서 소계 묶음·N일째(`dailyWorkerStatement`), 할 일 달력 날짜·순서·지난 일·대시보드 할 일 창(`todos`)의 검사가
+  변경 나눠 바꾸기(`bulkUpdate`)·일괄 변경 칸(`transactionBulkEdit`), 챙길 거래 창(`transactionWatch`)·수정 팝업 주소(`ledgerLinks`), 은행 → 장부 올리기·등록 취소 판단(`bankLedger`), 크론 비밀값 비교(`cronAuth`), 로그인 안내 문구(`loginError`), 일용직 사용내역서 소계 묶음·N일째(`dailyWorkerStatement`), 할 일 달력 날짜·순서·지난 일·대시보드 할 일 창(`todos`), 반복 할 일 날짜·만들 몫·예정·고친 뒤(`todoRules`)·한 번에 만들기·112 전(`todoRuleLoad`)의 검사가
   `app/src/lib/__tests__/`에 있음. 별도 라이브러리 없이
   Node 내장 `node:test`로 .ts를 바로 실행(`app/scripts/test-hooks.mjs`가 `@/` 경로 연결).
   계산 함수를 새로 만들거나 화면 안에 있던 계산을 `lib/`로 옮기면 검사도 같이 추가할 것.
@@ -624,6 +624,22 @@
   화면에서 방금 체크한 일은 회색으로 맨 아래에 남김(11/30 "체크하면 하단으로", 잘못 눌렀으면 다시 눌러 되돌리게, 끝낸 지난 일은 새 목록에서 빠지므로
   체크할 때 모습을 남겨 둠 — `dueTodoLines`·훅의 `kept`, 5줄 제한은 안 끝낸 일에만, 새로 열면 빠짐). 체크는 탭과 같은 `useTodoDoneToggle`. 수정·삭제는 탭에서. 남은 일이 없으면 관리자·직원은 한 줄("오늘 남은 할 일
   없음"/"오늘 할 일 N건 모두 완료") + 추가 칸, 조회 전용은 창 없음. 같은 정보라 일정·확인 사항에는 할 일 줄을 두지 않음.
+- **반복 할 일**(11/30 사용자 요청 "할 일에 고정적으로 매달 혹은 매주 특정 요일에 할 일 추가", 사용자 결정 "추천대로", 112 SQL `todo_rules` + `todos.rule_id`
+  빈 칸 — 기존 할 일은 그대로): 반복 = 매주 요일 여러 개(평일·매일 단추) · 매달 날짜(그 달에 없는 날은 말일, 31 = 말일) · 매달 몇째 주 요일(그 달의 N번째
+  그 요일, 5 = 마지막 주) + 시작일·끝나는 날(비우면 계속)·일시 중지. 반복 날이 되면 보통 할 일로 올라옴(🔁 — `RepeatMark`, 체크·수정·삭제·"오늘로"는
+  보통 할 일과 같음): 관리자·직원이 대시보드나 할 일 탭을 열 때 할 일보다 먼저 만듦(`lib/todoRuleLoad.ts`의 `loadRulesAndGenerate` — 할 일 목록은 그 다음에
+  불러옴, 크론 없음). 만들 몫은 `lib/todoRules.ts`로만: 반복마다 "어디까지 만들었는지"(`generated_until`) 다음 날부터 오늘까지(빠진 날은 31일 전까지 —
+  `CATCH_UP_DAYS`), 만든 날보다 앞 날짜는 안 만듦(`initialGeneratedUntil`), 일시 중지면 안 만들고 "어디까지"만 오늘로(다시 켜도 쉰 동안 몫은 안 생김), 만든
+  할 일을 지워도 다시 안 생김. 넣기는 한 번에(`upsert` + `todos_rule_date_key` — 같은 반복·같은 날은 DB가 하나만, 두 화면에서 동시에 열어도), 넣기가 실패하면
+  "어디까지"를 안 옮김. 반복을 고치면 지난 날은 다시 안 만들고 오늘은 고친 대로(`untilAfterEdit` — 이미 오늘 몫을 만든 반복이면 그대로 — 고칠 때마다 지운
+  오늘 할 일이 다시 생기지 않게), 이미 올라온 할 일은 고치거나 지워도 그대로(지우면 🔁만 빠짐 — on delete set null, 삭제 막기 대상 아님: 확인창에 안내).
+  같은 반복이 이미 있는 날로 옮기면(매일 반복의 어제 몫 "오늘로" 등) 안내(23505). 달력 = 아직 안 만든 반복 날을 "예정"(점선 🔁, 체크 없음 — `upcomingPreviews`,
+  할 일 줄 다음 남은 자리, 휴대폰은 칸에 🔁만), 고른 날 칸 "반복 예정 N건"(조회 전용이 먼저 열어 오늘 몫이 없으면 오늘도 예정). 달력 아래 "반복 할 일" 칸
+  (`TodoRulesPanel` — 접힌 채 시작, 머리 줄 "N개 · 일시 중지 N개"·"+ 반복 할 일 추가", 표는 머리글 정렬(기본 다음 날짜 순), 줄마다 수정·일시 중지/다시 시작·
+  삭제(확인창), 입력칸은 표 위 — 내용(여러 줄)·방식·시작/끝·"반복 날: …" 미리보기, 열려 있는 동안 다른 줄 단추는 막음). 관리자·직원만 고침(조회 전용 보기만,
+  만들지도 않음 — DB 규칙도 같음). 저장 `lib/actions/todoRules.ts`(추가는 화면이 정한 id + `insertOnce` + retry, 저장하면 오늘 몫 바로 만듦). 백업은
+  `todo_rules`도 담고, 담을 때 백업에 없는 반복을 가리키는 할 일은 🔁만 뺌(`detachDanglingRuleIds` — 읽는 사이 반복을 지우거나 만들면 그 백업 복원이
+  통째로 실패해서). 112 실행 전엔 반복 칸·예정·🔁 없음(`rules` null).
 - **앱에서 본 실제 데이터(거래처·금액·작업일지 내용·직원 정보 등)는 외부로 내보내지 말 것**(사용자 요청: 외부 반출 절대
   불가). 커밋 메시지·코드 주석·PR 설명·`HANDOFF.md`·외부 서비스에 실제 값을 적지 말고, 점검·테스트·예시는 가짜 데이터로.
 

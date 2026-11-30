@@ -50,6 +50,7 @@ import { RecentTransactionsTable, type RecentTxRow } from "@/components/RecentTr
 import { findDuplicateCandidates, splitDismissed, uncategorizedPurchases } from "@/lib/ledgerCheck";
 import { loadDuplicateDismissals } from "@/lib/duplicateDismissalLoad";
 import { loadTodoBoard } from "@/lib/todoLoad";
+import { loadRulesAndGenerate } from "@/lib/todoRuleLoad";
 import { DashboardTodoPanel } from "@/components/DashboardTodoPanel";
 import { unbilledRemainingByGroup } from "@/lib/projectProfit";
 import { businessMonthsIn, firstBusinessYear } from "@/lib/businessYear";
@@ -285,7 +286,12 @@ export default async function DashboardPage({
     // 장부 점검 탭에서 "실제로 두 번 산 게 맞다"고 숨긴 중복 의심 묶음(106 SQL) — 알림 건수에서도 뺌. 실행 전·못 읽으면 숨김 없이 셈.
     loadDuplicateDismissals(supabase),
     // 메모칸 아래 할 일 창(111 SQL, 작업일지 "할 일" 탭과 같은 표) — 오늘 할 일 전부(끝낸 수 세기) + 지난 날 안 끝낸 일. 실행 전이면 창 없음.
-    loadTodoBoard(supabase, { from: todayKey, to: todayKey, today: todayKey }),
+    // 반복 할 일(112 SQL)의 오늘 몫을 먼저 할 일로 만들고(관리자·직원) 불러옴 — 할 일 탭을 안 열어도 오늘 반복 할 일이 보이게.
+    getCurrentRole().then(async (role) => {
+      const rules = await loadRulesAndGenerate(supabase, { today: todayKey, canEdit: role === "admin" || role === "staff" });
+      const board = await loadTodoBoard(supabase, { from: todayKey, to: todayKey, today: todayKey });
+      return { ...board, ruleError: rules.error };
+    }),
   ]);
   const todoRole = await getCurrentRole();
   const yearProjects = yearProjectRows ?? [];
@@ -546,6 +552,7 @@ export default async function DashboardPage({
           today={todayKey}
           todos={todoBoard.todos}
           error={todoBoard.error}
+          ruleError={todoBoard.ruleError}
           canEdit={todoRole === "admin" || todoRole === "staff"}
         />
       )}

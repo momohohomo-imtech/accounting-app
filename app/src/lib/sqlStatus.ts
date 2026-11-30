@@ -73,6 +73,14 @@ export const SQL_ITEMS: SqlItem[] = [
   { file: "108", feature: "고정지출 자동 등록", probes: [{ kind: "table", table: "recurring_expense_posts", column: "id" }] },
   { file: "110", feature: "프로젝트 발주서 발급 체크·보고서 발주서 발급 현황", probes: [{ kind: "column", table: "projects", column: "po_issued" }] },
   { file: "111", feature: "할 일 달력(작업일지 할 일 탭)", probes: [{ kind: "table", table: "todos", column: "id" }] },
+  {
+    file: "112",
+    feature: "반복 할 일(매주·매달)",
+    probes: [
+      { kind: "table", table: "todo_rules", column: "id" },
+      { kind: "column", table: "todos", column: "rule_id" },
+    ],
+  },
 ];
 
 const MISSING_TABLE = new Set(["PGRST205", "42P01"]);

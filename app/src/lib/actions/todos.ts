@@ -13,6 +13,9 @@ import { isTodoDate, normalizeTodoContent, todoContentProblem } from "@/lib/todo
 const NO_PERMISSION = "42501";
 const NO_PERMISSION_MESSAGE = "할 일을 바꿀 권한이 없습니다(조회 전용 계정).";
 const NOT_CHANGED = "저장되지 않았습니다(권한이 없거나 이미 지워진 할 일입니다). 화면을 새로 고쳐 주세요.";
+// 반복 할 일(112 SQL)은 같은 반복이 한 날에 하나만(todos_rule_date_key) — 그날에 이미 있는 날로 옮기면
+const SAME_RULE_SAME_DAY = "23505";
+const SAME_RULE_SAME_DAY_MESSAGE = "그날에 같은 반복 할 일이 이미 있어 옮기지 못했습니다(반복 할 일은 한 날에 하나만). 그날 할 일을 확인해 주세요.";
 
 function message(error: { code?: string; message: string }) {
   return error.code === NO_PERMISSION ? NO_PERMISSION_MESSAGE : error.message;
@@ -85,7 +88,7 @@ export async function updateTodo(input: { id: string; content?: string; todo_dat
   if (patch.content === undefined && patch.todo_date === undefined) return { error: "바꿀 내용이 없습니다." };
   const supabase = await createClient();
   const { data, error } = await supabase.from("todos").update(patch).eq("id", id).select("id");
-  if (error) return { error: message(error) };
+  if (error) return { error: error.code === SAME_RULE_SAME_DAY ? SAME_RULE_SAME_DAY_MESSAGE : message(error) };
   if (!data?.length) return { error: NOT_CHANGED };
   refresh();
   return {};

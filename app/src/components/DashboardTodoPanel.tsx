@@ -14,12 +14,13 @@ import {
 } from "@/lib/todos";
 import { Card } from "@/components/ui/Card";
 import { useGlobalPending } from "@/components/GlobalPendingProvider";
-import { TodoAddBox, useTodoDoneToggle } from "@/components/TodoBoard";
+import { RepeatMark, TodoAddBox, useTodoDoneToggle } from "@/components/TodoBoard";
 
 // 대시보드 할 일 창(11/29 사용자 요청 "대시보드 위에 오늘 할 일과 지난 일들을 볼 수 있는 창", 사용자 결정 "메모장 아래" + "추가 버튼") —
 // 오늘 남은 일 → 지난 날 안 끝낸 일(날짜 붙임) 한 줄씩, 5줄까지(나머지는 할 일 탭). 끝낸 일은 숨기고 머리 줄에 끝낸 수만 — 이 화면에서 방금
 // 체크한 일은 회색으로 맨 아래에 남김(11/30 사용자 요청 "끝나 체크하면 하단으로", 잘못 눌렀으면 다시 눌러 되돌리게, 새로 열면 빠짐). 체크는 바로 저장(실패하면 되돌림), 지난 일은 "오늘로",
 // 수정·삭제는 할 일 탭에서. 아래 새 할 일 칸(오늘로 추가). 조회 전용은 보기만(남은 일이 없으면 창 없음). 계산은 lib/todos.ts.
+// 반복 할 일(112 SQL)로 올라온 일은 🔁 — 오늘 몫은 대시보드를 열 때 만들어짐(관리자·직원, lib/todoRuleLoad.ts).
 
 const VISIBLE_LINES = 5;
 const TAB_HREF = "/worklogs?tab=todo";
@@ -28,11 +29,14 @@ export function DashboardTodoPanel({
   today,
   todos,
   error,
+  ruleError = null,
   canEdit,
 }: {
   today: string;
   todos: Todo[];
   error: string | null;
+  /** 반복 할 일(112 SQL)을 못 불러왔거나 오늘 몫을 못 만들었을 때 */
+  ruleError?: string | null;
   canEdit: boolean;
 }) {
   const pending = useGlobalPending();
@@ -97,6 +101,7 @@ export function DashboardTodoPanel({
                       {shortTodoDate(todo.todo_date, today)}
                     </span>
                   )}
+                  {todo.rule_id && <RepeatMark className="shrink-0 text-xs" />}
                   <span
                     title={todo.content}
                     className={cx("min-w-0 flex-1 truncate text-sm", todo.done ? "text-slate-400 line-through" : "text-slate-800")}
@@ -131,6 +136,7 @@ export function DashboardTodoPanel({
             {actionError}
           </p>
         )}
+        {ruleError && <p className="mt-1 text-xs text-red-600">{ruleError}</p>}
         {canEdit && <TodoAddBox date={today} today={today} />}
       </section>
     </Card>
