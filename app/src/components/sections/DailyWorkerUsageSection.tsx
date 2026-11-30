@@ -7,6 +7,7 @@ import { DailyWorkerUsageExportButtons } from "@/components/DailyWorkerUsageExpo
 import { DailyWorkerUsageTable } from "@/components/DailyWorkerUsageTable";
 import { fetchAllRows, fetchAllCreditPayments } from "@/lib/supabaseFetchAll";
 import { nowKst } from "@/lib/kstDate";
+import { pickUsageRows } from "@/lib/dailyWorkerUsage";
 
 export async function DailyWorkerUsageSection({
   year,
@@ -67,17 +68,11 @@ export async function DailyWorkerUsageSection({
   // 외상(미완납)은 완납 전까지 장부에서 제외 — 대시보드·보고서와 동일한 기준.
   const rows = rowsRaw.filter((t) => isLedgerVisible(t, creditPayments));
 
-  const usageRows = rows
-    .map((t) => ({
-      id: t.id,
-      trans_date: t.trans_date,
-      client_name: (one(t.clients) as { name: string } | undefined)?.name ?? t.client_name_raw ?? "-",
-      amount: t.purchase_amount + t.purchase_vat,
-      project_name: (one(t.projects) as { name: string } | undefined)?.name ?? "",
-      note: t.note1 ?? t.note2 ?? "",
-      item_name: t.item_name ?? "",
-    }))
-    .filter((t) => officeNames.has(t.client_name) || t.item_name.includes("인건비"));
+  // 고르는 기준은 "사용내역 비교" 탭과 같게(lib/dailyWorkerUsage.ts)
+  const usageRows = pickUsageRows(
+    rows.map((t) => ({ ...t, client_name: one(t.clients)?.name ?? null, project_name: one(t.projects)?.name ?? null })),
+    officeNames
+  );
 
   const clientOptions = Array.from(new Set(usageRows.map((r) => r.client_name))).sort((a, b) => a.localeCompare(b));
   const filteredRows = client ? usageRows.filter((r) => r.client_name === client) : usageRows;

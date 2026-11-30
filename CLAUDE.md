@@ -24,7 +24,7 @@
   `UncategorizedPurchasesTable`, `TransactionHistoryTable`, `ProjectReceiptsTable`, 통합 보고서의 `ProjectsCombinedTable`·
   `CombinedCategorySection`·`CombinedAgencyTable`, `BankBalanceCheckPopup`(통장 잔액 확인 기록), `YearLockPanel`(잠긴 해),
   `ReceivableAgingTable`(오래된 외상매출금), `HometaxReconcilePanel`(홈택스 대조 결과), `ConstructionMemoList`(공사 메모),
-  `WorkSequenceList`(공사 작업 순서표), `FixedExpensePanel`(고정지출 지정 거래처·카테고리·후보), `RecentTransactionsTable`(대시보드 최근 등록 거래), `SortableSimpleTable`(보고서 분기별·월별 손익·매출처별 집계, 세무사 열람 표들·거래처 상세 팝업 — 합계 줄은 `footer`, 팝업 여는 이름 링크는 칸의 `href`, 휴대폰 고정 칸은 `stickyCol`), `SqlStatusTable`(백업 화면 SQL 실행 상태), `ProjectOverview`(보고서 프로젝트 한눈에 보기의 프로젝트별 표), `ProjectPoReport`(보고서 발주서 발급 현황), `TodoRulesPanel`(할 일 탭 반복 할 일))에
+  `WorkSequenceList`(공사 작업 순서표), `FixedExpensePanel`(고정지출 지정 거래처·카테고리·후보), `RecentTransactionsTable`(대시보드 최근 등록 거래), `SortableSimpleTable`(보고서 분기별·월별 손익·매출처별 집계, 세무사 열람 표들·거래처 상세 팝업, 일용직 사용내역 비교 — 합계 줄은 `footer`, 팝업 여는 이름 링크는 칸의 `href`(다른 탭으로 가는 링크는 `scroll: true`), 글자 색은 칸의 `className`, 휴대폰 고정 칸은 `stickyCol`), `SqlStatusTable`(백업 화면 SQL 실행 상태), `ProjectOverview`(보고서 프로젝트 한눈에 보기의 프로젝트별 표), `ProjectPoReport`(보고서 발주서 발급 현황), `TodoRulesPanel`(할 일 탭 반복 할 일))에
   이 패턴이 적용돼 있음 — 새 표를 추가할 때 이 목록도 같이 업데이트할 것.
   (예외: `DailyWorkerUsageStatementTable`은 세무사 제출용 사용내역서 문서라
   근로자별 연속일 소계 순서가 고정돼야 해서 임의 정렬을 지원하지 않음 —
@@ -32,6 +32,11 @@
   "위로 펴지는 걸 아래로") — 인쇄는 머리 줄 없이 예전처럼 내역 → 소계 줄(인쇄 전용 줄). 달 고르기 "전체" = 그 해
   전체 달(11/30 사용자 요청, `month=all` — 제목·지급액·엑셀 이름 "○○년 전체", "N일째"는 달마다 1일째부터 — 묶음·N일째 계산은
   `lib/dailyWorkerStatement.ts`).)
+  일용직 관리 "사용내역 비교" 탭(11/30 사용자 요청 "일용직 사용내역과 세무사 제출용 내역의 차이를 보고 싶어요" + "달 지정해서요 예를 들어 9-11월",
+  `DailyWorkerCompareSection`, DB 변경 없음): 연도 + 시작 달 ~ 끝 달(`months=9-11`, 처음엔 올해 1월 ~ 이번 달)의 매입장 인력사무소 매입("일용직
+  사용내역" 탭과 같은 고르기 — `lib/dailyWorkerUsage.ts`의 `pickUsageRows`, 정산 전 외상은 빼고 건수·금액만 안내)과 사용내역서(등록한 근로자·일급)를
+  달마다·인력사무소마다 나란히, 차이 = 매입장 공급가액 − 일급 합계(+ 주황·0 초록·− 빨강). 매입장은 거래일, 사용내역서는 일한 날로 달을 나눔. 공급가액·
+  일급 숫자를 누르면 그 달 사용내역·사용내역서 탭으로. 계산은 `lib/dailyWorkerCompare.ts`로만, 보기만 함.
 
 - **저장/수정/삭제 등 서버 액션을 호출하는 폼·팝업은 항상 화면 전체를
   잠그는 처리 중 표시를 띄울 것.** 새로 만들거나 수정하는 폼/팝업도 예외
@@ -221,7 +226,7 @@
   대조(`hometaxReconcile`), 프로젝트 번호 순서(`projectCode`), 프로젝트 목록 상태 체크 저장(`projectStatusFilter`), 팝업 ESC 순서(`escapeStack`), 팝업 닫기 기록(`popupNavigation`), 메모 저장 확인(`unsavedChanges` — 떠나는 링크 판단·뒤로가기 되돌리기), 메모 한 장 엑셀(`memoExport`), 공사 작업 순서
   일정·예상(`workSequence`)·모아 보기(`workSequenceOverview`)·연도·현장 필터(`workSequenceFilter`), 고정지출 달 평균(`fixedExpense`), 고정지출 자동 등록 결제일·이번 달 상태·은행 겹침(`recurringExpense`), 자동 백업 실행 기록(`autoBackupStatus`), 저장 호출 실패 안내·자동으로 다시 보내기(`actionError`), 연결 끊김에 두 번 저장 막기(`idempotentSave`), 엑셀 장 이름 다듬기(`sheetName` — 거래처 이름에 "/" 등이 있으면 엑셀 받기가 아무 말 없이 안 됐음, `xlsxExport`가 모든 장에), 매입매출 위 반기 세금계산서(`taxInvoiceSummary`), 거래처별 이전 품목(`clientItemHistory`), 세무사 열람(`taxReview`), 사업 첫해(`businessYear`), 중간 업체 수수료(`intermediaryFee`), 공구명세서 이름 [ ] 메모(`toolNameNote`), 같은 날 순서·한 번에 넣는 줄의 등록 시각·넣은 순서 id(`entryOrder`), 매입매출 등록 여러 날짜(`multiDate`), 등록 품목 줄마다 프로젝트·카테고리·결제수단(`transactionLines`), 목록 기본 순서(`listOrder`),
   매입매출장 글자 검색(`ledgerSearch`), SQL 실행 상태(`sqlStatus`), 파일 저장 공간(`storageUsage`), 메모장 구분(`memoCategories`), 거래 일괄
-  변경 나눠 바꾸기(`bulkUpdate`)·일괄 변경 칸(`transactionBulkEdit`), 챙길 거래 창(`transactionWatch`)·수정 팝업 주소(`ledgerLinks`), 은행 → 장부 올리기·등록 취소 판단(`bankLedger`), 크론 비밀값 비교(`cronAuth`), 로그인 안내 문구(`loginError`), 일용직 사용내역서 소계 묶음·N일째(`dailyWorkerStatement`), 할 일 달력 날짜·순서·지난 일·대시보드 할 일 창(`todos`), 반복 할 일 날짜·만들 몫·예정·고친 뒤(`todoRules`)·한 번에 만들기·112 전(`todoRuleLoad`)의 검사가
+  변경 나눠 바꾸기(`bulkUpdate`)·일괄 변경 칸(`transactionBulkEdit`), 챙길 거래 창(`transactionWatch`)·수정 팝업 주소(`ledgerLinks`), 은행 → 장부 올리기·등록 취소 판단(`bankLedger`), 크론 비밀값 비교(`cronAuth`), 로그인 안내 문구(`loginError`), 일용직 사용내역서 소계 묶음·N일째(`dailyWorkerStatement`), 일용직 사용내역 고르기·사용내역 비교(`dailyWorkerCompare`), 할 일 달력 날짜·순서·지난 일·대시보드 할 일 창(`todos`), 반복 할 일 날짜·만들 몫·예정·고친 뒤(`todoRules`)·한 번에 만들기·112 전(`todoRuleLoad`)의 검사가
   `app/src/lib/__tests__/`에 있음. 별도 라이브러리 없이
   Node 내장 `node:test`로 .ts를 바로 실행(`app/scripts/test-hooks.mjs`가 `@/` 경로 연결).
   계산 함수를 새로 만들거나 화면 안에 있던 계산을 `lib/`로 옮기면 검사도 같이 추가할 것.

@@ -12,6 +12,7 @@ import { DailyWorkerOfficesSection } from "@/components/sections/DailyWorkerOffi
 import { AccessListsSection } from "@/components/sections/AccessListsSection";
 import { DailyWorkerUsageSection } from "@/components/sections/DailyWorkerUsageSection";
 import { DailyWorkerTaxSection } from "@/components/sections/DailyWorkerTaxSection";
+import { DailyWorkerCompareSection } from "@/components/sections/DailyWorkerCompareSection";
 import { Pill } from "@/components/ui/Pill";
 import { fetchAllRows } from "@/lib/supabaseFetchAll";
 import { dailyWorkersOrder } from "@/lib/listOrder";
@@ -22,6 +23,8 @@ const TABS = [
   { key: "access", label: "출입명단" },
   { key: "usage", label: "일용직 사용내역" },
   { key: "tax", label: "세무사 제출용" },
+  // 일용직 사용내역(매입장) ↔ 세무사 제출용(사용내역서) 달마다·인력사무소마다 비교(11/30 사용자 요청)
+  { key: "compare", label: "사용내역 비교" },
 ];
 
 export default async function DailyWorkersPage({
@@ -49,6 +52,7 @@ export default async function DailyWorkersPage({
       {active === "access" && <AccessListsSection year={year} month={month} />}
       {active === "usage" && <DailyWorkerUsageSection year={year} months={months} client={client} />}
       {active === "tax" && <DailyWorkerTaxSection year={year} month={month} />}
+      {active === "compare" && <DailyWorkerCompareSection year={year} months={months} />}
       {active === "list" && <WorkerListSection officeId={office_id} />}
     </div>
   );
