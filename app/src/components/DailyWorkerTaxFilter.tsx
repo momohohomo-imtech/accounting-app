@@ -10,11 +10,11 @@ export function DailyWorkerTaxFilter({
 }: {
   years: number[];
   selectedYear: number;
-  selectedMonth: number;
+  selectedMonth: number | "all";
 }) {
   const router = useRouter();
 
-  function navigate(year: number, month: number) {
+  function navigate(year: number, month: number | "all") {
     router.push(`/daily-workers?tab=tax&year=${year}&month=${month}`, { scroll: false });
   }
 
@@ -27,7 +27,14 @@ export function DailyWorkerTaxFilter({
           </option>
         ))}
       </select>
-      <select value={selectedMonth} onChange={(e) => navigate(selectedYear, Number(e.target.value))} className={inlineFieldClass}>
+      <select
+        value={selectedMonth}
+        onChange={(e) => navigate(selectedYear, e.target.value === "all" ? "all" : Number(e.target.value))}
+        aria-label="달"
+        className={inlineFieldClass}
+      >
+        {/* 그 해 전체 달(11/30 사용자 요청) */}
+        <option value="all">전체</option>
         {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
           <option key={m} value={m}>
             {m}월

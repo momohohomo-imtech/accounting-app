@@ -8,7 +8,7 @@ import {
   blockDateLabel,
   MONTHLY_DAY_LIMIT,
   type StatementRow,
-} from "@/components/DailyWorkerUsageStatementTable";
+} from "@/lib/dailyWorkerStatement";
 
 export function DailyWorkerUsageStatementExportButtons({
   rows,

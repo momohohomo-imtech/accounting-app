@@ -26,12 +26,16 @@ export async function DailyWorkerTaxSection({ year, month }: { year?: string; mo
   const supabase = await createClient();
   const { year: currentYear, month: currentMonth } = nowKst();
   const selectedYear = year ? Number(year) : currentYear;
-  const selectedMonth = month ? Number(month) : currentMonth;
+  // "all" = 그 해 전체 달(11/30 사용자 요청 "사용내역서를 전체 달을 볼 수 있게") — 소계 묶음·N일째(달마다 셈)는 그대로
+  const selectedMonth: number | "all" = month === "all" ? "all" : month ? Number(month) : currentMonth;
 
   const pad = (n: number) => String(n).padStart(2, "0");
-  const rangeStart = `${selectedYear}-${pad(selectedMonth)}-01`;
-  const rangeEndDay = new Date(selectedYear, selectedMonth, 0).getDate();
-  const rangeEnd = `${selectedYear}-${pad(selectedMonth)}-${pad(rangeEndDay)}`;
+  const rangeStart = selectedMonth === "all" ? `${selectedYear}-01-01` : `${selectedYear}-${pad(selectedMonth)}-01`;
+  const rangeEnd =
+    selectedMonth === "all"
+      ? `${selectedYear}-12-31`
+      : `${selectedYear}-${pad(selectedMonth)}-${pad(new Date(selectedYear, selectedMonth, 0).getDate())}`;
+  const periodTitle = selectedMonth === "all" ? `${selectedYear}년 전체` : `${selectedYear}년 ${selectedMonth}월`;
 
   const [{ data: offices }, { data: workers }, { data: sites }, { data: logs }, { data: firstLog }] = await Promise.all([
     supabase.from("daily_worker_offices").select("id, name").order("name"),
@@ -87,7 +91,7 @@ export async function DailyWorkerTaxSection({ year, month }: { year?: string; mo
       <div className="print:hidden">
         <h2 className="text-lg font-semibold text-slate-900">세무사 제출용 — 일용직 사용내역서</h2>
         <p className="text-xs text-slate-400">
-          선택한 달에 사용한 일용직 근로자를 현장과 함께 등록해두면 사용일자·이름·주민번호·전화번호가 담긴 내역서로 보여줍니다. 소계는 현장 단위(연속일)로 묶입니다.
+          선택한 달(달에서 &ldquo;전체&rdquo;를 고르면 그 해 전체)에 사용한 일용직 근로자를 현장과 함께 등록해두면 사용일자·이름·주민번호·전화번호가 담긴 내역서로 보여줍니다. 소계는 현장 단위(연속일)로 묶입니다.
         </p>
       </div>
 
@@ -102,7 +106,10 @@ export async function DailyWorkerTaxSection({ year, month }: { year?: string; mo
       <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
         <DailyWorkerTaxFilter years={years} selectedYear={selectedYear} selectedMonth={selectedMonth} />
         <div className="flex flex-col items-end gap-1">
-          <DailyWorkerUsageStatementExportButtons rows={statementRows} periodLabel={`${selectedYear}년_${selectedMonth}월`} />
+          <DailyWorkerUsageStatementExportButtons
+            rows={statementRows}
+            periodLabel={selectedMonth === "all" ? `${selectedYear}년_전체` : `${selectedYear}년_${selectedMonth}월`}
+          />
           <p className="text-[11px] text-slate-400">PDF로 저장하려면 인쇄 대화상자의 대상(프린터)에서 &ldquo;PDF로 저장&rdquo;을 선택하세요.</p>
         </div>
       </div>
@@ -110,10 +117,11 @@ export async function DailyWorkerTaxSection({ year, month }: { year?: string; mo
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm print:border-0 print:p-0 print:shadow-none">
         <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="font-semibold text-slate-900">
-            일용직 사용내역서 — {selectedYear}년 {selectedMonth}월
+            일용직 사용내역서 — {periodTitle}
           </h2>
           <p className="text-sm font-semibold text-slate-900">
-            {selectedMonth}월 지급액 <span className="ml-1 tabular-nums">{formatWon(totalPaid)}</span>
+            {selectedMonth === "all" ? `${selectedYear}년` : `${selectedMonth}월`} 지급액{" "}
+            <span className="ml-1 tabular-nums">{formatWon(totalPaid)}</span>
           </p>
         </div>
         <DailyWorkerUsageStatementTable
