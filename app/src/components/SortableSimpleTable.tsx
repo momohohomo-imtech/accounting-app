@@ -7,15 +7,16 @@ import Link from "next/link";
 // 클릭 정렬 규칙). 칸마다 보이는 글자(text)와 정렬값(value)을 따로 받음: 금액은 "1,234원" 글자가 아니라 숫자로, 월·분기
 // 이름은 순서 번호로 정렬해야 "10월"이 "2월"보다 앞에 오지 않음. 첫 칸은 왼쪽, 나머지 칸은 오른쪽 숫자 칸.
 // href가 있는 칸은 링크(주소로 여는 팝업 — push, 화면 위치 그대로: 세무사 열람 매입처 이름).
-export type SortableCell = { text: string; value: string | number; href?: string };
+// className은 글자 색 등(일용직 사용내역 비교의 차이 칸), scroll은 링크가 다른 화면·탭으로 갈 때 맨 위로(기본은 팝업이라 그대로).
+export type SortableCell = { text: string; value: string | number; href?: string; className?: string; scroll?: boolean };
 
 function CellText({ cell }: { cell: SortableCell }) {
-  if (!cell.href) return <>{cell.text}</>;
+  if (!cell.href) return cell.className ? <span className={cell.className}>{cell.text}</span> : <>{cell.text}</>;
   return (
     <Link
       href={cell.href}
-      scroll={false}
-      className="text-slate-700 underline decoration-slate-300 underline-offset-2 hover:text-slate-900 print:no-underline"
+      scroll={cell.scroll ?? false}
+      className={`text-slate-700 underline decoration-slate-300 underline-offset-2 hover:text-slate-900 print:no-underline ${cell.className ?? ""}`}
     >
       {cell.text}
     </Link>
