@@ -12,9 +12,12 @@ export type Todo = {
   done_at: string | null;
   sort_order: number;
   created_at: string;
+  /** 반복 할 일에서 생겼으면 그 반복(112 SQL — 실행 전엔 칸이 없어 undefined) */
+  rule_id?: string | null;
 };
 
-export const TODO_SELECT = "id, todo_date, content, done, done_at, sort_order, created_at";
+// 칸을 다 읽음 — 112 SQL(반복 할 일 rule_id 칸) 실행 전에도 조회가 깨지지 않게
+export const TODO_SELECT = "*";
 
 /** 한 줄 내용 최대 글자 수(111 SQL 제약과 같게) */
 export const TODO_CONTENT_MAX = 1000;

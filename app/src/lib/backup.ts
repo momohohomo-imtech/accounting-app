@@ -65,8 +65,10 @@ export const BACKUP_TABLES = [
   // 108 SQL — 고정지출 자동 등록 항목 + 달마다 올린 기록(같은 달 두 번 안 올리는 표시 — 복원 뒤에도 이미 올린 달은 다시 안 올라감).
   "recurring_expenses",
   "recurring_expense_posts",
-  // 111 SQL — 할 일 달력(작업일지 "할 일" 탭, 다른 표와 연결 없음).
+  // 111 SQL — 할 일 달력(작업일지 "할 일" 탭). 112 SQL부터 반복에서 생긴 할 일은 todo_rules를 가리킴(복원 함수가 반복 → 할 일 순서로 넣음).
   "todos",
+  // 112 SQL — 반복 할 일(매주·매달 규칙, 어디까지 만들었는지 — 복원 뒤에도 이미 만든 날은 다시 안 만듦).
+  "todo_rules",
 ];
 
 // 표마다 겹치지 않게 나눠 받을 고유 칸(대부분 id).
@@ -124,6 +126,16 @@ async function readAllTables(supabase: SupabaseClient) {
   return results;
 }
 
+/**
+ * 반복에서 생긴 할 일(todos.rule_id, 112 SQL)이 백업에 없는 반복을 가리키면 빈칸으로 — 표를 차례로 읽는 사이 반복을 지우거나 새로 만들면(그날
+ * 몫도 같이 생김) 할 일과 반복이 서로 다른 순간의 자료라, 그대로 두면 그 백업은 복원 때 연결이 안 맞아 통째로 실패함. 할 일은 그대로, 반복
+ * 표시(🔁)만 빠짐(반복을 지웠을 때와 같음). 112 실행 전이면(칸 없음) 그대로.
+ */
+export function detachDanglingRuleIds(todos: Record<string, unknown>[], rules: Record<string, unknown>[]): Record<string, unknown>[] {
+  const ids = new Set(rules.map((r) => r.id));
+  return todos.map((t) => (t.rule_id != null && !ids.has(t.rule_id) ? { ...t, rule_id: null } : t));
+}
+
 export async function runBackup(supabase: SupabaseClient, backupType: "manual" | "auto") {
   const dump: Record<string, unknown> = {};
   const rowCounts: Record<string, number> = {};
@@ -133,6 +145,7 @@ export async function runBackup(supabase: SupabaseClient, backupType: "manual" |
     dump[table] = rows ?? [];
     if (rows) rowCounts[table] = rows.length;
   });
+  dump.todos = detachDanglingRuleIds(dump.todos as Record<string, unknown>[], dump.todo_rules as Record<string, unknown>[]);
   // 끝까지 담은 새 방식 백업 표시 + 표별 줄 수 — 복원할 때 예전(1,000줄 제한) 백업과 구별하고, 파일이 잘렸는지 확인.
   dump.__meta = { complete: true, created_at: new Date().toISOString(), row_counts: rowCounts };
 

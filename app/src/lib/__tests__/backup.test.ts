@@ -64,3 +64,25 @@ test("백업: 표를 몇 개씩 동시에 읽어도 표 순서·내용은 그대
   assert.deepEqual(Object.keys(dump).filter((k) => k !== "__meta"), BACKUP_TABLES);
   for (const [i, t] of BACKUP_TABLES.entries()) assert.equal(rowCounts[t], i % 3 === 0 ? 1200 : 2, t);
 });
+
+test("백업: 백업에 없는 반복을 가리키는 할 일은 반복 표시만 빼고 담음(읽는 사이 반복을 지우거나 만들어도 복원되게)", async () => {
+  const fake = fakeSupabase({
+    todo_rules: [{ id: "r1", content: "가짜 반복" }],
+    todos: [
+      { id: "t1", content: "가짜 반복", rule_id: "r1" },
+      { id: "t2", content: "가짜 지운 반복", rule_id: "r-gone" },
+      { id: "t3", content: "가짜 보통 할 일", rule_id: null },
+    ],
+  });
+  await runBackup(fake.supabase, "manual");
+  const dump = JSON.parse(fake.uploads[0].json);
+  assert.deepEqual(
+    dump.todos.map((t: Row) => [t.id, t.rule_id]),
+    [["t1", "r1"], ["t2", null], ["t3", null]]
+  );
+  assert.equal(dump.__meta.row_counts.todos, 3);
+  // 112 실행 전(반복 표·칸 없음) — 할 일은 그대로
+  const before = fakeSupabase({ todos: [{ id: "t1", content: "가짜 할 일" }] }, { missing: ["todo_rules"] });
+  await runBackup(before.supabase, "manual");
+  assert.deepEqual(JSON.parse(before.uploads[0].json).todos, [{ id: "t1", content: "가짜 할 일" }]);
+});

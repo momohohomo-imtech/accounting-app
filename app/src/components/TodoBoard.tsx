@@ -24,23 +24,35 @@ import {
   todoTabHref,
   type Todo,
 } from "@/lib/todos";
+import { previewsByDate, ruleLabel, upcomingPreviews, type TodoRule } from "@/lib/todoRules";
 import { AutoGrowTextarea } from "@/components/ui/AutoGrowTextarea";
 import { Button } from "@/components/ui/Button";
 import { fieldClass, inlineFieldClass } from "@/components/ui/field";
 import { useGlobalPending } from "@/components/GlobalPendingProvider";
 import { useConfirm } from "@/components/ConfirmProvider";
 import { useUnsavedGuard } from "@/components/UnsavedChangesProvider";
+import { TodoRulesPanel } from "@/components/TodoRulesPanel";
 
 // 할 일 달력(작업일지 "할 일" 탭, 111 SQL todos — 11/29 사용자 요청 "작업일지처럼 달력에 TODO 달력, 체크박스로 진행한 일 체크, 달력
 // 위에는 오늘 할 일이 기본, 날짜를 고르면 그날 내용을 자세히 보거나 수정"). 맨 위 칸 = 고른 날(처음엔 오늘)의 할 일 — 체크·추가·
 // 수정(내용·날짜 옮기기)·삭제, 오늘이면 지난 날 안 끝낸 일도. 아래 = 그 달 달력(날마다 한 줄씩, 끝낸 일은 회색 줄긋기, "끝낸 수/전체").
 // 휴대폰은 달력이 좁아서 칸에 "끝낸 수/전체"만(누르면 맨 위 칸에 그날 내용). 모든 계정이 같이 보고, 관리자·직원만 고침(조회 전용은
-// 보기만). 계산은 lib/todos.ts.
+// 보기만). 계산은 lib/todos.ts. 반복 할 일(112 SQL, 11/30)은 달력 아래 칸 — 그날이 되면 보통 할 일로 올라오고(🔁), 앞으로 올 날은 달력·고른
+// 날 칸에 "예정"(흐린 점선, 체크 없음 — lib/todoRules.ts의 upcomingPreviews). 112 실행 전이면 rules가 null(반복 칸·예정 없음).
 
 const OVERDUE_VISIBLE = 5;
 const CELL_LINES = 3;
 
 const smallButtonClass = "rounded px-1.5 py-0.5 text-xs text-slate-500 hover:bg-slate-100 hover:text-slate-800";
+
+/** 반복 할 일로 올라온 할 일 표시(대시보드 할 일 창도) */
+export function RepeatMark({ className }: { className?: string }) {
+  return (
+    <span role="img" aria-label="반복 할 일" title="반복 할 일" className={cx("select-none", className)}>
+      🔁
+    </span>
+  );
+}
 
 /** 달 옮기기 — 링크로(쓰던 할 일이 있으면 떠나기 전에 저장할지 물어봄) */
 export function TodoMonthNav({ year, month, today }: { year: number; month: number; today: string }) {
@@ -113,12 +125,18 @@ export function TodoBoard({
   today,
   todos,
   canEdit,
+  rules = null,
+  ruleError = null,
 }: {
   year: number;
   month: number;
   today: string;
   todos: Todo[];
   canEdit: boolean;
+  /** 반복 할 일(112 SQL) — null이면 반복 칸·예정 없음(실행 전·못 불러옴) */
+  rules?: TodoRule[] | null;
+  /** 반복을 못 불러왔거나 오늘 몫을 못 만들었을 때 안내 */
+  ruleError?: string | null;
 }) {
   const [selected, setSelected] = useState(today);
   const [error, setError] = useState<string | null>(null);
@@ -130,10 +148,20 @@ export function TodoBoard({
   // 지난 날 안 끝낸 일(오래된 날짜 먼저) + 그 아래 방금 체크한 지난 일(회색 — 끝낸 일은 아래로, 11/30 사용자 요청)
   const overdueLines = useMemo(() => dueTodoLines(effective, today, kept).filter((l) => l.late), [effective, today, kept]);
   const weeks = useMemo(() => buildMonthGrid(year, month), [year, month]);
+  // 반복 예정 — 오늘부터 이 달 끝까지(다른 달을 보고 있어도 맨 위 오늘 칸은 오늘 것)
+  const previewMap = useMemo(() => {
+    if (!rules || rules.length === 0) return new Map<string, ReturnType<typeof upcomingPreviews>>();
+    const monthStart = weeks.flat().find((c) => c.inMonth)?.dateKey ?? today;
+    const monthEnd = [...weeks.flat()].reverse().find((c) => c.inMonth)?.dateKey ?? today;
+    const from = monthStart < today ? monthStart : today;
+    const to = monthEnd > today ? monthEnd : today;
+    return previewsByDate(upcomingPreviews(rules, from, to, today, effective));
+  }, [rules, weeks, today, effective]);
 
   const isToday = selected === today;
   // 그날 할 일 — 끝낸 일은 아래로(체크하면 바로 내려가고 끄면 원래 자리로)
   const dayTodos = useMemo(() => doneLast(byDate.get(selected) ?? []), [byDate, selected]);
+  const dayPreviews = previewMap.get(selected) ?? [];
   const progress = dayProgress(dayTodos);
   const relative = relativeDayName(selected, today);
   const overdueLeft = overdueLines.filter((l) => !l.todo.done);
@@ -182,7 +210,9 @@ export function TodoBoard({
         </div>
 
         {dayTodos.length === 0 ? (
-          <p className="mt-3 text-sm text-slate-400">{isToday ? "오늘 할 일이 없습니다." : "이 날 할 일이 없습니다."}</p>
+          dayPreviews.length === 0 && (
+            <p className="mt-3 text-sm text-slate-400">{isToday ? "오늘 할 일이 없습니다." : "이 날 할 일이 없습니다."}</p>
+          )
         ) : (
           <ul className="mt-2 divide-y divide-slate-100">
             {dayTodos.map((t) => (
@@ -191,11 +221,32 @@ export function TodoBoard({
           </ul>
         )}
 
+        {dayPreviews.length > 0 && (
+          <div className="mt-2 rounded-lg border border-dashed border-slate-300 px-3 py-2">
+            <p className="text-xs font-semibold text-slate-500">
+              반복 예정 {dayPreviews.length}건
+              <span className="font-normal text-slate-400">
+                {selected > today ? " — 그날이 되면 할 일로 올라옵니다" : " — 관리자·직원이 대시보드나 할 일 화면을 열면 할 일로 올라옵니다"}
+              </span>
+            </p>
+            <ul className="mt-1 space-y-1">
+              {dayPreviews.map((p) => (
+                <li key={p.rule.id} className="flex items-start gap-2 text-sm text-slate-500">
+                  <RepeatMark className="shrink-0 text-xs leading-5" />
+                  <span className="min-w-0 flex-1 whitespace-pre-line break-words">{p.rule.content}</span>
+                  <span className="shrink-0 whitespace-nowrap text-xs leading-5 text-slate-400">{ruleLabel(p.rule)}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
         {error && (
           <p role="alert" className="mt-2 text-xs text-red-600">
             {error}
           </p>
         )}
+        {ruleError && <p className="mt-2 text-xs text-red-600">{ruleError}</p>}
 
         {canEdit && <TodoAddBox date={selected} today={today} />}
 
@@ -246,6 +297,10 @@ export function TodoBoard({
               const list = byDate.get(cell.dateKey) ?? [];
               const p = dayProgress(list);
               const { shown, more } = calendarCellLines(list, CELL_LINES);
+              // 반복 예정은 할 일 줄 다음 남은 자리에(넘치면 "+N건"에 같이)
+              const cellPreviews = previewMap.get(cell.dateKey) ?? [];
+              const shownPreviews = cellPreviews.slice(0, Math.max(0, CELL_LINES - shown.length));
+              const moreAll = more + cellPreviews.length - shownPreviews.length;
               const isSelected = cell.dateKey === selected;
               const isCellToday = cell.dateKey === today;
               const overdueLeft = p.total > p.done && cell.dateKey < today;
@@ -257,7 +312,7 @@ export function TodoBoard({
                   aria-pressed={isSelected}
                   aria-label={`${todoDateLabel(cell.dateKey, today)}${isCellToday ? "(오늘)" : ""} 할 일 ${p.total}건${
                     p.total ? `, ${p.done}건 완료` : ""
-                  }`}
+                  }${cellPreviews.length ? `, 반복 예정 ${cellPreviews.length}건` : ""}`}
                   className={cx(base, "hover:bg-slate-50", isSelected && "bg-brand-soft/40 ring-2 ring-inset ring-brand")}
                 >
                   <span className="flex flex-wrap items-center justify-between gap-0.5">
@@ -284,6 +339,8 @@ export function TodoBoard({
                         {p.done}/{p.total}
                       </span>
                     )}
+                    {/* 휴대폰은 내용 줄이 없어서 반복 예정이 있는 날만 작은 표시 */}
+                    {cellPreviews.length > 0 && <span aria-hidden className="text-[10px] leading-4 text-slate-400 md:hidden">🔁</span>}
                   </span>
                   {/* 휴대폰은 칸이 좁아 내용 줄은 숨김(누르면 맨 위 칸에 그날 내용) */}
                   <span className="hidden min-w-0 flex-col gap-0.5 md:flex">
@@ -296,10 +353,20 @@ export function TodoBoard({
                           t.done ? "text-slate-400 line-through" : "bg-amber-50 text-slate-800"
                         )}
                       >
+                        {t.rule_id && "🔁 "}
                         {todoOneLine(t.content)}
                       </span>
                     ))}
-                    {more > 0 && <span className="px-1 text-[11px] text-slate-400">+{more}건</span>}
+                    {shownPreviews.map((pv) => (
+                      <span
+                        key={pv.rule.id}
+                        title={`반복 예정: ${pv.rule.content}`}
+                        className="truncate rounded border border-dashed border-slate-300 px-1 py-0.5 text-xs leading-tight text-slate-400"
+                      >
+                        🔁 {todoOneLine(pv.rule.content)}
+                      </span>
+                    ))}
+                    {moreAll > 0 && <span className="px-1 text-[11px] text-slate-400">+{moreAll}건</span>}
                   </span>
                 </button>
               );
@@ -309,9 +376,12 @@ export function TodoBoard({
       </div>
       <p className="text-xs text-slate-400">
         날짜를 누르면 위 칸에 그날 할 일이 보입니다 · 칸의 숫자는 끝낸 수/전체
+        {rules && " · 점선 🔁는 반복 예정"}
         {/* 휴대폰 자판엔 Ctrl이 없어서 PC에서만 */}
         {canEdit && <span className="hidden md:inline"> · 내용 칸에서 엔터는 줄바꿈, Ctrl+엔터는 바로 저장</span>}
       </p>
+
+      {rules && <TodoRulesPanel rules={rules} today={today} canEdit={canEdit} />}
     </div>
   );
 }
@@ -477,6 +547,8 @@ function TodoRow({
           </p>
         )}
         <p className={cx("whitespace-pre-line break-words text-sm", todo.done ? "text-slate-400 line-through" : "text-slate-800")}>
+          {/* inline-block이라 끝낸 일의 줄긋기가 표시에는 안 그어짐 */}
+          {todo.rule_id && <RepeatMark className="mr-1 inline-block text-xs" />}
           {todo.content}
         </p>
       </div>

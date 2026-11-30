@@ -22,6 +22,7 @@ import { nowKst, nowKstParts } from "@/lib/kstDate";
 import { loadTripProjectDocs } from "@/lib/tripLogDocs";
 import { getCurrentRole } from "@/lib/currentRole";
 import { loadTodoBoard, todoTableReady } from "@/lib/todoLoad";
+import { loadRulesAndGenerate } from "@/lib/todoRuleLoad";
 import { TodoBoard, TodoMonthNav } from "@/components/TodoBoard";
 
 const HOLIDAY_TITLE = "휴무";
@@ -68,8 +69,8 @@ export default async function WorkLogsPage({
   );
 }
 
-// 할 일 달력(111 SQL todos, 11/29 사용자 요청) — 맨 위는 오늘(날짜를 누르면 그날) 할 일, 아래는 그 달 달력. 모든 계정이 같이 보고
-// 관리자·직원만 고침(조회 전용은 보기만, 세무사는 이 화면에 못 들어옴 — 미들웨어).
+// 할 일 달력(111 SQL todos, 11/29 사용자 요청) — 맨 위는 오늘(날짜를 누르면 그날) 할 일, 아래는 그 달 달력 + 반복 할 일(112 SQL, 11/30).
+// 모든 계정이 같이 보고 관리자·직원만 고침(조회 전용은 보기만, 세무사는 이 화면에 못 들어옴 — 미들웨어).
 async function TodoSection({ year, month }: { year?: string; month?: string }) {
   const now = nowKst();
   const today = nowKstParts().date;
@@ -81,11 +82,11 @@ async function TodoSection({ year, month }: { year?: string; month?: string }) {
   const monthStart = `${selectedYear}-${pad(selectedMonth)}-01`;
   const monthEnd = `${selectedYear}-${pad(selectedMonth)}-${pad(new Date(selectedYear, selectedMonth, 0).getDate())}`;
   const supabase = await createClient();
-  const [{ todos, error }, role] = await Promise.all([
-    loadTodoBoard(supabase, { from: monthStart, to: monthEnd, today }),
-    getCurrentRole(),
-  ]);
+  const role = await getCurrentRole();
   const canEdit = role === "admin" || role === "staff";
+  // 반복 할 일의 오늘까지 몫을 먼저 할 일로 만들고(관리자·직원) 할 일을 불러옴 — 방금 만든 오늘 몫이 바로 보이게
+  const ruleLoad = await loadRulesAndGenerate(supabase, { today, canEdit });
+  const { todos, error } = await loadTodoBoard(supabase, { from: monthStart, to: monthEnd, today });
 
   return (
     <div className="space-y-4">
@@ -104,6 +105,8 @@ async function TodoSection({ year, month }: { year?: string; month?: string }) {
           today={today}
           todos={todos}
           canEdit={canEdit}
+          rules={ruleLoad.rules}
+          ruleError={ruleLoad.error}
         />
       )}
     </div>
