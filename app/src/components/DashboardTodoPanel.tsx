@@ -15,6 +15,7 @@ import {
 import { Card } from "@/components/ui/Card";
 import { useGlobalPending } from "@/components/GlobalPendingProvider";
 import { RepeatMark, TodoAddBox, useTodoDoneToggle } from "@/components/TodoBoard";
+import { rowHoverClass, rowTodayButtonClass } from "@/components/todoRowStyles";
 
 // 대시보드 할 일 창(11/29 사용자 요청 "대시보드 위에 오늘 할 일과 지난 일들을 볼 수 있는 창", 사용자 결정 "메모장 아래" + "추가 버튼") —
 // 오늘 남은 일 → 지난 날 안 끝낸 일(날짜 붙임) 한 줄씩, 5줄까지(나머지는 할 일 탭). 끝낸 일은 숨기고 머리 줄에 끝낸 수만 — 이 화면에서 방금
@@ -85,7 +86,7 @@ export function DashboardTodoPanel({
             {shown.map(({ todo, late }) => {
               const label = todoOneLine(todo.content);
               return (
-                <li key={todo.id} className="flex items-center gap-2 py-1">
+                <li key={todo.id} className={cx(rowHoverClass, "-mx-2 flex items-center gap-2 px-2 py-1")}>
                   <label className={cx("-m-1 shrink-0 p-1", canEdit ? "cursor-pointer" : "cursor-default")}>
                     <input
                       type="checkbox"
@@ -113,7 +114,7 @@ export function DashboardTodoPanel({
                       type="button"
                       onClick={() => moveToToday(todo)}
                       title="오늘 날짜로 옮기기"
-                      className="shrink-0 rounded px-1.5 py-0.5 text-xs text-brand-dark hover:bg-slate-100"
+                      className={cx(rowTodayButtonClass, "shrink-0")}
                     >
                       오늘로
                     </button>
