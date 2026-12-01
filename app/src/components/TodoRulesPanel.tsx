@@ -29,6 +29,7 @@ import { CollapsibleSection } from "@/components/CollapsibleSection";
 import { useGlobalPending } from "@/components/GlobalPendingProvider";
 import { useConfirm } from "@/components/ConfirmProvider";
 import { useUnsavedGuard } from "@/components/UnsavedChangesProvider";
+import { rowButtonClass, rowDeleteButtonClass, rowHoverClass } from "@/components/todoRowStyles";
 
 // 할 일 탭 "반복 할 일"(112 SQL todo_rules, 11/30 사용자 요청 "매달 혹은 매주 특정 요일에 할 일") — 목록 표(머리글 정렬)와 추가·수정 칸.
 // 반복 날이 되면 보통 할 일로 올라옴(관리자·직원이 할 일 탭·대시보드를 열 때 — lib/todoRuleLoad.ts), 달력엔 앞으로 올 날이 "예정"으로.
@@ -268,7 +269,7 @@ export function TodoRulesPanel({ rules, today, canEdit }: { rules: TodoRule[]; t
               </thead>
               <tbody>
                 {sorted.map(({ rule, one, label, next, status }) => (
-                  <tr key={rule.id} className={cx("border-b border-slate-100 align-top", formFor === rule.id && "bg-brand-soft/30")}>
+                  <tr key={rule.id} className={cx(rowHoverClass, "border-b border-slate-100 align-top", formFor === rule.id && "bg-brand-soft/30")}>
                     <td
                       tabIndex={0}
                       title={rule.content}
@@ -287,7 +288,7 @@ export function TodoRulesPanel({ rules, today, canEdit }: { rules: TodoRule[]; t
                     </td>
                     {canEdit && (
                       <td className="whitespace-nowrap py-1.5 text-right">
-                        <button type="button" disabled={formOpen} onClick={() => openForm(rule.id)} aria-label={`${one} 반복 수정`} className={smallButtonClass}>
+                        <button type="button" disabled={formOpen} onClick={() => openForm(rule.id)} aria-label={`${one} 반복 수정`} className={rowButtonClass}>
                           수정
                         </button>
                         <button
@@ -295,7 +296,7 @@ export function TodoRulesPanel({ rules, today, canEdit }: { rules: TodoRule[]; t
                           disabled={formOpen}
                           onClick={() => togglePause(rule)}
                           aria-label={`${one} ${rule.paused ? "다시 시작" : "일시 중지"}`}
-                          className={smallButtonClass}
+                          className={rowButtonClass}
                         >
                           {rule.paused ? "다시 시작" : "일시 중지"}
                         </button>
@@ -304,7 +305,7 @@ export function TodoRulesPanel({ rules, today, canEdit }: { rules: TodoRule[]; t
                           disabled={formOpen}
                           onClick={() => remove(rule)}
                           aria-label={`${one} 반복 삭제`}
-                          className={cx(smallButtonClass, "hover:text-red-600")}
+                          className={rowDeleteButtonClass}
                         >
                           삭제
                         </button>

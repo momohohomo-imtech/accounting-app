@@ -32,6 +32,7 @@ import { useGlobalPending } from "@/components/GlobalPendingProvider";
 import { useConfirm } from "@/components/ConfirmProvider";
 import { useUnsavedGuard } from "@/components/UnsavedChangesProvider";
 import { TodoRulesPanel } from "@/components/TodoRulesPanel";
+import { rowButtonClass, rowDeleteButtonClass, rowHoverClass, rowTodayButtonClass } from "@/components/todoRowStyles";
 
 // 할 일 달력(작업일지 "할 일" 탭, 111 SQL todos — 11/29 사용자 요청 "작업일지처럼 달력에 TODO 달력, 체크박스로 진행한 일 체크, 달력
 // 위에는 오늘 할 일이 기본, 날짜를 고르면 그날 내용을 자세히 보거나 수정"). 맨 위 칸 = 고른 날(처음엔 오늘)의 할 일 — 체크·추가·
@@ -43,7 +44,6 @@ import { TodoRulesPanel } from "@/components/TodoRulesPanel";
 const OVERDUE_VISIBLE = 5;
 const CELL_LINES = 3;
 
-const smallButtonClass = "rounded px-1.5 py-0.5 text-xs text-slate-500 hover:bg-slate-100 hover:text-slate-800";
 
 /** 반복 할 일로 올라온 할 일 표시(대시보드 할 일 창도) */
 export function RepeatMark({ className }: { className?: string }) {
@@ -525,9 +525,10 @@ function TodoRow({
   }
 
   const late = !todo.done && todo.todo_date < today;
-  // 줄 배치: 체크칸 · 내용, 단추는 sm부터 오른쪽(휴대폰은 내용 아래)
+  // 줄 배치: 체크칸 · 내용, 단추는 sm부터 오른쪽(휴대폰은 내용 아래). PC는 내용과 단추가 멀어서 마우스를 올린 줄을 칠해 이어 보이게
+  // (todoRowStyles — 12/1 사용자 요청), 칠한 칸이 글자에 붙지 않게 양옆으로 조금 넓힘
   return (
-    <li className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2 gap-y-1 py-2 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
+    <li className={cx(rowHoverClass, "-mx-2 grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2 gap-y-1 px-2 py-2 sm:grid-cols-[auto_minmax(0,1fr)_auto]")}>
       <label htmlFor={checkboxId} className={cx("-m-1 p-1", canEdit ? "cursor-pointer" : "cursor-default")}>
         <input
           id={checkboxId}
@@ -555,7 +556,7 @@ function TodoRow({
       {canEdit && (
         <div className="col-start-2 flex flex-wrap items-center gap-1 sm:col-start-3 sm:row-start-1">
           {late && (
-            <button type="button" onClick={moveToToday} title="오늘 날짜로 옮기기" className={cx(smallButtonClass, "text-brand-dark")}>
+            <button type="button" onClick={moveToToday} title="오늘 날짜로 옮기기" className={rowTodayButtonClass}>
               오늘로
             </button>
           )}
@@ -568,11 +569,11 @@ function TodoRow({
               setEditing(true);
             }}
             aria-label={`${label} 수정`}
-            className={smallButtonClass}
+            className={rowButtonClass}
           >
             수정
           </button>
-          <button type="button" onClick={remove} aria-label={`${label} 삭제`} className={cx(smallButtonClass, "hover:text-red-600")}>
+          <button type="button" onClick={remove} aria-label={`${label} 삭제`} className={rowDeleteButtonClass}>
             삭제
           </button>
         </div>
