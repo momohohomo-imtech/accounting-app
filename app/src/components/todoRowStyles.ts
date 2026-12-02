@@ -15,3 +15,5 @@ export const rowButtonClass = `${rowButtonBase} text-slate-500 group-hover:text-
 export const rowDeleteButtonClass = `${rowButtonBase} text-slate-500 group-hover:text-slate-800 hover:text-red-600`;
 /** 오늘로 */
 export const rowTodayButtonClass = `${rowButtonBase} text-brand-dark`;
+/** 순서 ▲▼(할 일 탭 그날 목록 — 12/2 순서 바꾸기) — 휴대폰에서 누르기 쉽게 폭을 조금 넓힘 */
+export const rowMoveButtonClass = `${rowButtonBase} min-w-7 text-center text-slate-500 group-hover:text-slate-800 hover:text-slate-900`;

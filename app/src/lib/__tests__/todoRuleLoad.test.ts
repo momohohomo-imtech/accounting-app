@@ -24,12 +24,25 @@ const rule = (extra: Partial<TodoRule>): TodoRule => ({
 
 type Call = { op: string; table: string; rows?: unknown; options?: unknown; values?: unknown; ids?: string[] };
 
-function fake(opts: { rules?: TodoRule[]; selectError?: { code?: string; message: string }; upsertError?: string; updateError?: string } = {}) {
+function fake(
+  opts: {
+    rules?: TodoRule[];
+    selectError?: { code?: string; message: string };
+    upsertError?: string;
+    updateError?: string;
+    /** 만들 날에 이미 있는 할 일(순서 칸) — 새로 만든 반복 할 일은 그 다음 순서(그날 맨 아래) */
+    existingTodos?: { todo_date: string; sort_order: number }[];
+  } = {}
+) {
   const calls: Call[] = [];
   const client = {
     from(table: string) {
       const selectResult = () => Promise.resolve({ data: opts.selectError ? null : (opts.rules ?? []), error: opts.selectError ?? null });
-      const ordered = { order: () => ({ order: () => selectResult() }) };
+      const ordered = {
+        order: () => ({ order: () => selectResult() }),
+        in: (_col: string, dates: string[]) =>
+          Promise.resolve({ data: (opts.existingTodos ?? []).filter((t) => dates.includes(t.todo_date)), error: null }),
+      };
       return {
         select: () => ordered,
         upsert(rows: unknown, options: unknown) {
@@ -66,10 +79,11 @@ test("만들기: 반복 여러 개를 넣기 한 번 + 어디까지 한 번으�
     f.calls.map((c) => c.op),
     ["upsert", "update"]
   );
+  // 순서 칸 = 그날 맨 아래(그날 할 일이 없으면 1부터, 같은 날 여러 개면 반복 순서대로)
   assert.deepEqual(f.calls[0].rows, [
-    { todo_date: TODAY, content: "가짜 반복", rule_id: "a" },
-    { todo_date: "2026-11-28", content: "가짜 둘째", rule_id: "b" },
-    { todo_date: TODAY, content: "가짜 둘째", rule_id: "b" },
+    { todo_date: TODAY, content: "가짜 반복", rule_id: "a", sort_order: 1 },
+    { todo_date: "2026-11-28", content: "가짜 둘째", rule_id: "b", sort_order: 1 },
+    { todo_date: TODAY, content: "가짜 둘째", rule_id: "b", sort_order: 2 },
   ]);
   assert.deepEqual(f.calls[0].options, { onConflict: "rule_id,todo_date", ignoreDuplicates: true });
   assert.deepEqual(f.calls[1].values, { generated_until: TODAY });
@@ -86,6 +100,25 @@ test("만들기: 반복 여러 개를 넣기 한 번 + 어디까지 한 번으�
     [
       [{ generated_until: TODAY }, ["a"]],
       [{ generated_until: "2026-11-23" }, ["e"]],
+    ]
+  );
+});
+
+test("만들기: 반복 할 일은 그날 이미 있는 할 일(순서를 바꿨거나 미리 넣은 일) 아래로 — 그날 가장 큰 순서 칸 다음부터", async () => {
+  const f = fake({
+    existingTodos: [
+      { todo_date: TODAY, sort_order: 0 },
+      { todo_date: TODAY, sort_order: 5 },
+      { todo_date: TODAY, sort_order: 2 },
+      { todo_date: "2026-12-01", sort_order: 9 }, // 다른 날은 상관없음
+    ],
+  });
+  await generateDueTodos(f.supabase, [rule({ id: "a" }), rule({ id: "b", content: "가짜 둘째" })], TODAY);
+  assert.deepEqual(
+    (f.calls[0].rows as { rule_id: string; sort_order: number }[]).map((r) => [r.rule_id, r.sort_order]),
+    [
+      ["a", 6],
+      ["b", 7],
     ]
   );
 });

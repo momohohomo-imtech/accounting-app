@@ -1,11 +1,11 @@
 "use client";
 
-import { useCallback, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { buildMonthGrid, WEEKDAY_LABELS } from "@/lib/calendar";
 import { cx } from "@/lib/cx";
 import { createNewIdKeeper } from "@/lib/idempotentSave";
-import { addTodo, deleteTodo, setTodoDone, updateTodo } from "@/lib/actions/todos";
+import { addTodo, deleteTodo, reorderTodos, setTodoDone, updateTodo } from "@/lib/actions/todos";
 import {
   calendarCellLines,
   dayProgress,
@@ -14,6 +14,7 @@ import {
   doneLast,
   dueTodoLines,
   isTodoDate,
+  moveInOrder,
   normalizeTodoContent,
   relativeDayName,
   shiftMonth,
@@ -22,6 +23,7 @@ import {
   todoOneLine,
   todosByDate,
   todoTabHref,
+  withOrder,
   type Todo,
 } from "@/lib/todos";
 import { previewsByDate, ruleLabel, upcomingPreviews, type TodoRule } from "@/lib/todoRules";
@@ -32,7 +34,7 @@ import { useGlobalPending } from "@/components/GlobalPendingProvider";
 import { useConfirm } from "@/components/ConfirmProvider";
 import { useUnsavedGuard } from "@/components/UnsavedChangesProvider";
 import { TodoRulesPanel } from "@/components/TodoRulesPanel";
-import { rowButtonClass, rowDeleteButtonClass, rowHoverClass, rowTodayButtonClass } from "@/components/todoRowStyles";
+import { rowButtonClass, rowDeleteButtonClass, rowHoverClass, rowMoveButtonClass, rowTodayButtonClass } from "@/components/todoRowStyles";
 
 // 할 일 달력(작업일지 "할 일" 탭, 111 SQL todos — 11/29 사용자 요청 "작업일지처럼 달력에 TODO 달력, 체크박스로 진행한 일 체크, 달력
 // 위에는 오늘 할 일이 기본, 날짜를 고르면 그날 내용을 자세히 보거나 수정"). 맨 위 칸 = 고른 날(처음엔 오늘)의 할 일 — 체크·추가·
@@ -142,8 +144,19 @@ export function TodoBoard({
   const [error, setError] = useState<string | null>(null);
   const [showAllOverdue, setShowAllOverdue] = useState(false);
   const panelRef = useRef<HTMLElement>(null);
+  const pending = useGlobalPending();
   // 체크는 바로 보이게(저장이 실패하면 되돌림) — 서버에서 새 목록이 오면 그 값으로
-  const { effective, toggle, kept } = useTodoDoneToggle(todos, setError);
+  const { effective: checked, toggle, kept } = useTodoDoneToggle(todos, setError);
+  // 순서 바꾸기(12/2 사용자 요청 — 그날 목록 ▲▼)도 바로 보이게: 바꾼 순서를 입혀 두고 서버에서 새 목록이 오면 그 값으로(저장이 실패하면 되돌림)
+  const [order, setOrder] = useState<{ date: string; ids: string[] } | null>(null);
+  const [orderBase, setOrderBase] = useState(todos);
+  if (orderBase !== todos) {
+    setOrderBase(todos);
+    setOrder(null);
+  }
+  const effective = useMemo(() => (order ? withOrder(checked, order.date, order.ids) : checked), [checked, order]);
+  // 누른 ▲▼에 다시 초점(줄이 옮겨지며 초점이 빠지지 않게 — 키보드로 여러 칸 옮길 때)
+  const focusMove = useRef<string | null>(null);
   const byDate = useMemo(() => todosByDate(effective), [effective]);
   // 지난 날 안 끝낸 일(오래된 날짜 먼저) + 그 아래 방금 체크한 지난 일(회색 — 끝낸 일은 아래로, 11/30 사용자 요청)
   const overdueLines = useMemo(() => dueTodoLines(effective, today, kept).filter((l) => l.late), [effective, today, kept]);
@@ -178,6 +191,33 @@ export function TodoBoard({
   }
 
   const rowProps = { today, canEdit, onToggle: toggle, onError: setError };
+  // 그날 안 끝낸 일만 순서를 바꿈(끝낸 일은 늘 맨 아래), 2건 이상일 때
+  const movableIds = dayTodos.filter((t) => !t.done).map((t) => t.id);
+  async function move(todo: Todo, delta: -1 | 1) {
+    const ids = moveInOrder(movableIds, todo.id, delta);
+    if (!ids) return;
+    setError(null);
+    focusMove.current = `${todo.id}:${delta < 0 ? "up" : "down"}`;
+    setOrder({ date: selected, ids });
+    const result = await pending.run(() => reorderTodos({ todo_date: selected, ids }), { retry: true });
+    if (result?.error) {
+      setOrder(null);
+      setError(result.error);
+    }
+  }
+  const moveOf = (todo: Todo, index: number) =>
+    canEdit && !todo.done && movableIds.length > 1
+      ? { up: index > 0 ? () => void move(todo, -1) : null, down: index < movableIds.length - 1 ? () => void move(todo, 1) : null }
+      : undefined;
+  useEffect(() => {
+    const key = focusMove.current;
+    if (!key) return;
+    focusMove.current = null;
+    const [id, dir] = key.split(":");
+    const buttons = panelRef.current?.querySelectorAll<HTMLButtonElement>(`[data-move-id="${id}"]`);
+    const same = [...(buttons ?? [])].find((b) => b.dataset.moveDir === dir && !b.disabled);
+    (same ?? [...(buttons ?? [])].find((b) => !b.disabled))?.focus();
+  }, [dayTodos]);
 
   return (
     <div className="space-y-4">
@@ -215,8 +255,8 @@ export function TodoBoard({
           )
         ) : (
           <ul className="mt-2 divide-y divide-slate-100">
-            {dayTodos.map((t) => (
-              <TodoRow key={t.id} todo={t} {...rowProps} />
+            {dayTodos.map((t, i) => (
+              <TodoRow key={t.id} todo={t} move={moveOf(t, i)} {...rowProps} />
             ))}
           </ul>
         )}
@@ -391,6 +431,7 @@ function TodoRow({
   today,
   canEdit,
   showDate = false,
+  move,
   onToggle,
   onError,
 }: {
@@ -398,6 +439,8 @@ function TodoRow({
   today: string;
   canEdit: boolean;
   showDate?: boolean;
+  /** 순서 ▲▼(그날 목록의 안 끝낸 일 — 맨 위·맨 아래면 그쪽은 null) */
+  move?: { up: (() => void) | null; down: (() => void) | null };
   onToggle: (todo: Todo) => void;
   onError: (message: string | null) => void;
 }) {
@@ -559,6 +602,34 @@ function TodoRow({
             <button type="button" onClick={moveToToday} title="오늘 날짜로 옮기기" className={rowTodayButtonClass}>
               오늘로
             </button>
+          )}
+          {move && (
+            <>
+              <button
+                type="button"
+                onClick={move.up ?? undefined}
+                disabled={!move.up}
+                aria-label={`${label} 위로`}
+                title="위로 한 칸"
+                data-move-id={todo.id}
+                data-move-dir="up"
+                className={rowMoveButtonClass}
+              >
+                ▲
+              </button>
+              <button
+                type="button"
+                onClick={move.down ?? undefined}
+                disabled={!move.down}
+                aria-label={`${label} 아래로`}
+                title="아래로 한 칸"
+                data-move-id={todo.id}
+                data-move-dir="down"
+                className={rowMoveButtonClass}
+              >
+                ▼
+              </button>
+            </>
           )}
           <button
             type="button"

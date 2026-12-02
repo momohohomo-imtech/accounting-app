@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { generationPlan, TODO_RULE_SELECT, type TodoRule } from "@/lib/todoRules";
+import { nextSortOrder } from "@/lib/todos";
 
 // 반복 할 일(112 SQL todo_rules) 불러오기·할 일 만들기 — 작업일지 "할 일" 탭·대시보드·반복 저장이 같이 씀. 날짜 계산은 lib/todoRules.ts.
 
@@ -32,7 +33,22 @@ export async function generateDueTodos(
   const plans = rules.map((rule) => ({ rule, plan: generationPlan(rule, today) }));
   const rows = plans.flatMap(({ rule, plan }) => plan.dates.map((todo_date) => ({ todo_date, content: rule.content, rule_id: rule.id })));
   if (rows.length > 0) {
-    const { error } = await supabase.from("todos").upsert(rows, { onConflict: "rule_id,todo_date", ignoreDuplicates: true });
+    // 그날 맨 아래로(12/2 할 일 순서 바꾸기) — 만들 날들에 이미 있는 할 일의 순서 칸 다음부터(같은 날 여러 개면 반복 순서대로). 못 읽으면
+    // 1부터(순서만 어긋나고 만들기는 그대로).
+    const dates = [...new Set(rows.map((r) => r.todo_date))];
+    const { data: existing } = await supabase.from("todos").select("todo_date, sort_order").in("todo_date", dates);
+    const next = new Map(
+      dates.map((d) => [
+        d,
+        nextSortOrder(((existing ?? []) as { todo_date: string; sort_order: number }[]).filter((t) => t.todo_date === d).map((t) => Number(t.sort_order))),
+      ])
+    );
+    const ordered = rows.map((r) => {
+      const sortOrder = next.get(r.todo_date) ?? 1;
+      next.set(r.todo_date, sortOrder + 1);
+      return { ...r, sort_order: sortOrder };
+    });
+    const { error } = await supabase.from("todos").upsert(ordered, { onConflict: "rule_id,todo_date", ignoreDuplicates: true });
     if (error) return { rules, error: error.message };
   }
   const byUntil = new Map<string, string[]>();
