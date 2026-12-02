@@ -2,6 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   billedSalesByProject,
+  earlierSplitLabel,
+  earlierYearLabel,
+  earlierYearReceivables,
   expectedReceivableByStatus,
   projectReceipts,
   RECEIVABLE_STATUSES,
@@ -195,4 +198,48 @@ test("미수 금액: 검토중·수금 완료·귀속 하위 하나만이면 없
   assert.equal(m?.count, 2);
   const dash = expectedReceivableByStatus(group, RECEIVABLE_STATUSES, none, received);
   assert.equal(dash.reduce((s, r) => s + r.amount, 0), m?.amount);
+});
+
+test("이전 연도 수금: 앞 해 프로젝트의 남은 수금을 해마다(최근 해 먼저) — 수금 예정액과 같은 단위·금액, 다 받은 단위는 뺌, 입금 대기·미발행으로 나눔", () => {
+  const projects = [
+    // 2026 완료 수금대기: 발주 5,000만 − 받은 2,000만(즉시) = 3,000만, 잔금 3,000만은 외상 계산서(입금 대기)
+    { id: "A", name: "가짜 26년 수금대기", status: "done_awaiting_payment", quote_amount: 50_000_000, year: 2026 },
+    // 2026 진행중 + 귀속 하위: (4,000만 + 하위 1,000만) − 대행구매 500만 = 4,500만, 계산서 없음(미발행)
+    { id: "B", name: "가짜 26년 진행중", status: "ongoing", quote_amount: 40_000_000, year: 2026 },
+    { id: "BC", name: "가짜 귀속 하위", status: "merged", quote_amount: 10_000_000, parent_project_id: "B", year: 2026 },
+    // 2026 공사 완료인데 다 받음 → 뺌
+    { id: "D", name: "가짜 다 받은 공사", status: "done", quote_amount: 20_000_000, year: 2026 },
+    // 2025 공사 완료: 1,000만 − 받은 400만 = 600만(그중 계산서 끊은 800만 − 받은 400만 = 입금 대기 400만, 미발행 200만)
+    { id: "E", name: "가짜 25년 공사", status: "done", quote_amount: 10_000_000, year: 2025 },
+  ];
+  const tx = [
+    sale("a1", "A", 22_000_000), // 즉시 — 받음(공급가 2,000만)
+    sale("a2", "A", 33_000_000, "credit"), // 외상 정산 전
+    sale("d1", "D", 22_000_000),
+    sale("e1", "E", 4_400_000), // 받음 400만
+    sale("e2", "E", 4_400_000, "credit"), // 끊었지만 아직 못 받음 400만
+  ];
+  const agency = new Map([["B", 5_000_000]]);
+  const r = earlierYearReceivables(projects, agency, receivedSalesByProject(tx, []), billedSalesByProject(tx));
+  assert.deepEqual(r.years, [
+    { year: 2026, count: 2, amount: 75_000_000, waiting: 30_000_000, unbilled: 45_000_000 },
+    { year: 2025, count: 1, amount: 6_000_000, waiting: 4_000_000, unbilled: 2_000_000 },
+  ]);
+  assert.equal(r.count, 3);
+  assert.equal(r.amount, 81_000_000);
+  assert.equal(r.waiting + r.unbilled, r.amount);
+  assert.equal(earlierYearLabel(r.years[0]), "2026년 2건 75,000,000원");
+  assert.equal(earlierSplitLabel(r), "입금 대기 34,000,000원 · 계산서 미발행 47,000,000원");
+  assert.equal(earlierSplitLabel({ waiting: 30_000_000, unbilled: 0 }), "입금 대기 30,000,000원");
+  // 외상을 정산하면(1월에 받음) 그 단위는 빠짐
+  const paid = earlierYearReceivables(projects.slice(0, 1), new Map(), receivedSalesByProject(tx, [settled("a2")]), billedSalesByProject(tx));
+  assert.deepEqual(paid, { years: [], count: 0, amount: 0, waiting: 0, unbilled: 0 });
+  // 계산서를 발주액보다 더 끊어도 입금 대기는 남은 금액을 넘지 않음
+  const over = earlierYearReceivables(
+    [{ id: "F", status: "done", quote_amount: 10_000_000, year: 2026 }],
+    new Map(),
+    new Map([["F", 6_000_000]]),
+    new Map([["F", 12_000_000]])
+  );
+  assert.deepEqual(over.years, [{ year: 2026, count: 1, amount: 4_000_000, waiting: 4_000_000, unbilled: 0 }]);
 });
