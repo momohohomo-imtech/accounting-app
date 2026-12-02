@@ -19,14 +19,16 @@ import {
 import { PROTECTED_OWNER_EMAIL } from "@/lib/protectedAccount";
 import { useConfirm } from "@/components/ConfirmProvider";
 import { useGlobalPending } from "@/components/GlobalPendingProvider";
+import { kstDateTime } from "@/lib/kstDate";
 
 const ROLE_LABEL: Record<Role, string> = { admin: "관리자", staff: "직원", tax_agent: "세무사", viewer: "조회 전용" };
 // 계정 목록에 보이는 이름 — "pending"(109 SQL 뒤 새 계정 기본값)은 권한 없음: 로그인해도 바로 끊기고, 여기서 역할을 지정해야 씀.
 const ACCOUNT_ROLE_LABEL: Record<AccountRole, string> = { ...ROLE_LABEL, pending: "권한 없음" };
 
+// 한국 시각 "M/D HH:MM"(서버가 먼저 그리는 화면도 같은 시각 — 예전엔 기기 시간대라 서버(UTC)가 그린 화면은 9시간 이른 시각이었음)
 function formatDateTime(iso: string) {
-  const d = new Date(iso);
-  return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  const kst = kstDateTime(iso);
+  return kst ? `${Number(kst.slice(5, 7))}/${Number(kst.slice(8, 10))} ${kst.slice(11, 16)}` : "";
 }
 
 function RoleSelect({

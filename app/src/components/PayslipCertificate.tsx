@@ -4,6 +4,7 @@ import Image from "next/image";
 import { useState } from "react";
 import { formatWon, formatDate } from "@/lib/format";
 import { fieldClass, labelClass } from "@/components/ui/field";
+import { nowKst } from "@/lib/kstDate";
 import { PrintButton } from "@/components/PrintButton";
 import { EscapeCloseLink } from "@/components/EscapeCloseLink";
 import { PopupCloseLink } from "@/components/PopupCloseLink";
@@ -32,8 +33,9 @@ export function PayslipCertificate({ data, closeHref }: { data: PayslipData; clo
   const [companyName, setCompanyName] = useState("아이엠테크");
   const [representativeName, setRepresentativeName] = useState("");
 
-  const today = new Date();
-  const todayLabel = `${today.getFullYear()}년 ${today.getMonth() + 1}월 ${today.getDate()}일`;
+  // 발급일 = 한국 날짜(서버가 먼저 그리는 화면도 같은 날 — 예전엔 기기 시간대라 한국 자정~오전 9시엔 서버 화면이 전날이었음)
+  const today = nowKst();
+  const todayLabel = `${today.year}년 ${today.month}월 ${today.day}일`;
   const payMonthLabel = formatDate(data.payMonth).slice(0, 7).replace("-", "년 ") + "월";
 
   return (

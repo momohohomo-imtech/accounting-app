@@ -1,3 +1,5 @@
+import { nowKstParts } from "@/lib/kstDate";
+
 export function formatWon(amount: number | null | undefined) {
   if (amount === null || amount === undefined) return "0원";
   return new Intl.NumberFormat("ko-KR").format(amount) + "원";
@@ -18,13 +20,11 @@ export function formatDate(date: string | null | undefined) {
   return date.slice(0, 10);
 }
 
-// new Date().toISOString().slice(0, 10)는 UTC 기준이라, 한국 시간 자정~오전 9시
-// 사이에는 하루 전 날짜가 나오는 버그가 있음 — 로컬 타임존 기준으로 오늘 날짜를 구함.
+// 오늘 날짜 "YYYY-MM-DD" — 한국 시각 기준(lib/kstDate.ts, 기기·서버 시간대와 무관). new Date().toISOString().slice(0, 10)는
+// UTC라 한국 자정~오전 9시엔 전날이 나옴. 예전엔 기기 시간대 기준이라, 서버(UTC)가 먼저 그린 화면의 날짜칸에 그 시간엔 전날이 잠깐
+// 보였음(1월 1일 새벽이면 전년도 12월 31일 — 화면이 뜬 뒤엔 브라우저 시간으로 바뀌어 저장은 맞았음, 12/2 연말 점검에서 가짜 시계로 확인).
 export function todayString() {
-  const d = new Date();
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const dd = String(d.getDate()).padStart(2, "0");
-  return `${d.getFullYear()}-${mm}-${dd}`;
+  return nowKstParts().date;
 }
 
 export function formatFileSize(bytes: number | null | undefined) {

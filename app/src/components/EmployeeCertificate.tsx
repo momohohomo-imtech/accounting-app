@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { formatDate } from "@/lib/format";
 import { fieldClass, labelClass } from "@/components/ui/field";
+import { nowKst } from "@/lib/kstDate";
 import { PrintButton } from "@/components/PrintButton";
 import { useEscapeKey } from "@/lib/useEscapeKey";
 import { PopupCloseLink } from "@/components/PopupCloseLink";
@@ -28,8 +29,9 @@ export function EmployeeCertificate({ employee, closeHref }: { employee: Employe
   const [submitTo, setSubmitTo] = useState("");
   useEscapeKey(true, () => closePopup(router, closeHref));
 
-  const today = new Date();
-  const todayLabel = `${today.getFullYear()}년 ${today.getMonth() + 1}월 ${today.getDate()}일`;
+  // 발급일 = 한국 날짜(서버가 먼저 그리는 화면도 같은 날 — 예전엔 기기 시간대라 한국 자정~오전 9시엔 서버 화면이 전날이었음)
+  const today = nowKst();
+  const todayLabel = `${today.year}년 ${today.month}월 ${today.day}일`;
 
   return (
     <div className="space-y-6">

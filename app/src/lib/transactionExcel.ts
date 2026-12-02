@@ -95,8 +95,20 @@ function isoDate(y: number, m: number, d: number) {
   return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
 }
 
-// "2026-09-03", "2026.9.3", "2026/09/03", "2026. 9. 3.", "20260903", "26.9.3", "9/3"(올해), 엑셀 날짜 숫자 → YYYY-MM-DD.
-export function parseExcelDate(text: string, defaultYear: number): string | null {
+// 연도 없이 적은 날짜("12/15")의 해 — 오늘(한국 날짜)이 속한 해로 보되, 오늘보다 31일 넘게 뒤면 작년. 올리는 거래 내역은 지난 날짜라
+// 한 달 넘게 뒤인 날짜는 작년 것 — 1월에 지난 12월 내역을 올리면 "12/15"가 그해 12월(11달 뒤)로 잡히던 것 방지(12/2 연말 점검).
+export const YEARLESS_FUTURE_DAYS = 31;
+function yearlessDate(month: number, day: number, today: string) {
+  const year = Number(today.slice(0, 4));
+  const thisYear = isoDate(year, month, day);
+  const limit = new Date(Date.parse(`${today}T00:00:00Z`) + YEARLESS_FUTURE_DAYS * 86_400_000).toISOString().slice(0, 10);
+  if (!thisYear || thisYear <= limit) return thisYear;
+  return isoDate(year - 1, month, day);
+}
+
+// "2026-09-03", "2026.9.3", "2026/09/03", "2026. 9. 3.", "20260903", "26.9.3", "9/3"(연도 없으면 올해 — 한 달 넘게 뒤면 작년), 엑셀
+// 날짜 숫자 → YYYY-MM-DD. today = 한국 날짜 "YYYY-MM-DD"(연도 없는 날짜의 해를 정할 때만 씀).
+export function parseExcelDate(text: string, today: string): string | null {
   const t = text.trim().replace(/\.$/, "");
   if (!t) return null;
   let m = t.match(/^(\d{4})\s*[-./년]\s*(\d{1,2})\s*[-./월]\s*(\d{1,2})\s*일?$/);
@@ -106,7 +118,7 @@ export function parseExcelDate(text: string, defaultYear: number): string | null
   m = t.match(/^(\d{2})\s*[-./]\s*(\d{1,2})\s*[-./]\s*(\d{1,2})$/);
   if (m) return isoDate(2000 + Number(m[1]), Number(m[2]), Number(m[3]));
   m = t.match(/^(\d{1,2})\s*[-./월]\s*(\d{1,2})\s*일?$/);
-  if (m) return isoDate(defaultYear, Number(m[1]), Number(m[2]));
+  if (m) return yearlessDate(Number(m[1]), Number(m[2]), today);
   // 날짜 서식이 빠진 엑셀 날짜(1900-01-01부터 센 일수)
   if (/^\d{5}$/.test(t)) {
     const serial = Number(t);
@@ -132,7 +144,8 @@ function isGuideOrTotalRow(row: string[]) {
   return /^(예\)|예시|※|\*|작성\s*방법|안내)/.test(first) || /^(합\s*계|소\s*계|총\s*계)$/.test(first);
 }
 
-export function parseTransactionSheet(table: string[][], defaultYear: number): ExcelTransactionRow[] {
+/** today = 한국 날짜 "YYYY-MM-DD"(연도 없이 적은 날짜의 해 — parseExcelDate) */
+export function parseTransactionSheet(table: string[][], today: string): ExcelTransactionRow[] {
   const rows = table.map((r) => r.map((c) => (c ?? "").toString().trim()));
   const headerIndex = rows.slice(0, 10).findIndex((r) => headerMap(r) !== null);
   const columns =
@@ -154,7 +167,7 @@ export function parseTransactionSheet(table: string[][], defaultYear: number): E
     if (amount == null && quantity != null && unitPrice != null) amount = quantity * unitPrice;
     const item = get("item_name");
     const client = get("client_name");
-    const date = parseExcelDate(get("trans_date"), defaultYear);
+    const date = parseExcelDate(get("trans_date"), today);
     // 금액이 없거나, 날짜·품목·거래처가 전부 없는 줄(합계 줄 등)은 거래가 아님.
     if (amount == null || (!date && !item && !client)) continue;
     result.push({
