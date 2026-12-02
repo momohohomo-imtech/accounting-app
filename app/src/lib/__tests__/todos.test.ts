@@ -4,22 +4,27 @@ import {
   addDays,
   calendarCellLines,
   compareTodo,
+  dashboardTodoSummary,
   dayProgress,
   daysBetween,
   deleteTodoMessage,
+  doneLast,
+  dueTodoLines,
   isTodoDate,
   mergeTodos,
+  moveInOrder,
+  nextSortOrder,
   normalizeTodoContent,
+  orderValues,
   relativeDayName,
   shiftMonth,
   shortTodoDate,
-  doneLast,
-  dueTodoLines,
-  withKept,
-  dashboardTodoSummary,
+  TODO_REORDER_MAX,
   todoContentProblem,
   todoDateLabel,
   todosByDate,
+  withKept,
+  withOrder,
   type Todo,
 } from "@/lib/todos";
 
@@ -189,4 +194,42 @@ test("지우기 확인 글·앞뒤 달", () => {
   assert.deepEqual(shiftMonth(2026, 12, 1), { year: 2027, month: 1 });
   assert.deepEqual(shiftMonth(2026, 1, -1), { year: 2025, month: 12 });
   assert.deepEqual(shiftMonth(2026, 11, 0), { year: 2026, month: 11 });
+});
+
+test("순서 바꾸기: 그날 안 끝낸 일을 ▲▼로 한 칸씩, 순서 칸은 1부터 — 새로 들어오는 일은 그날 맨 아래, 끝낸 일은 늘 아래", () => {
+  const T = (id: string, extra: Partial<Todo> = {}): Todo => ({
+    id,
+    todo_date: "2026-12-02",
+    content: `가짜 ${id}`,
+    done: false,
+    done_at: null,
+    sort_order: 0,
+    created_at: `2026-12-01T00:00:0${id.charCodeAt(0) % 10}Z`,
+    ...extra,
+  });
+  assert.deepEqual(moveInOrder(["a", "b", "c"], "c", -1), ["a", "c", "b"]);
+  assert.deepEqual(moveInOrder(["a", "b", "c"], "a", 1), ["b", "a", "c"]);
+  assert.equal(moveInOrder(["a", "b", "c"], "a", -1), null); // 맨 위에서 위로
+  assert.equal(moveInOrder(["a", "b", "c"], "c", 1), null); // 맨 아래에서 아래로
+  assert.equal(moveInOrder(["a", "b"], "x", 1), null);
+  assert.deepEqual([...orderValues(["c", "a", "b"])], [["c", 1], ["a", 2], ["b", 3]]);
+  // 예전 할 일(순서 칸 0, 등록 순서) → c를 맨 위로 바꾸면 c·a·b, 끝낸 d는 그대로 맨 아래
+  const day = [T("a"), T("b"), T("c"), T("d", { done: true })];
+  assert.deepEqual(doneLast(day).map((t) => t.id), ["a", "b", "c", "d"]);
+  const ids = moveInOrder(moveInOrder(["a", "b", "c"], "c", -1)!, "c", -1)!;
+  assert.deepEqual(ids, ["c", "a", "b"]);
+  const moved = withOrder(day, "2026-12-02", ids);
+  assert.deepEqual(doneLast(moved).map((t) => t.id), ["c", "a", "b", "d"]);
+  // 다른 날 할 일은 안 바뀜
+  assert.equal(withOrder([T("z", { todo_date: "2026-12-03" })], "2026-12-02", ["z"])[0].sort_order, 0);
+  // 새로 추가·"오늘로"·반복으로 들어오는 일 = 그날 가장 큰 순서 칸 + 1 → 맨 아래(끝낸 일 위)
+  const next = nextSortOrder(moved.map((t) => t.sort_order));
+  assert.equal(next, 4);
+  assert.deepEqual(doneLast([...moved, T("e", { sort_order: next, created_at: "2026-11-01T00:00:00Z" })]).map((t) => t.id), ["c", "a", "b", "e", "d"]);
+  assert.equal(nextSortOrder([]), 1);
+  assert.equal(nextSortOrder([0, 0]), 1);
+  assert.equal(nextSortOrder([-3, 2, Number.NaN]), 3);
+  // 같은 순서 칸이면 등록 순서
+  assert.ok(compareTodo(T("a", { sort_order: 1 }), T("b", { sort_order: 1 })) < 0);
+  assert.equal(TODO_REORDER_MAX, 200);
 });

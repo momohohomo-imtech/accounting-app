@@ -75,7 +75,11 @@ export function relativeDayName(date: string, today: string): string | null {
   return diff === 0 ? "오늘" : diff === -1 ? "어제" : diff === 1 ? "내일" : null;
 }
 
-/** 같은 날 안 순서 — 순서 칸 → 등록 시각 → id(등록한 순서대로, 체크해도 자리가 안 바뀜) */
+/**
+ * 같은 날 안 순서 — 순서 칸 → 등록 시각 → id(체크해도 자리가 안 바뀜). 순서 칸은 할 일 탭 ▲▼로 바꾼 순서(12/2 사용자 요청 "할 일 순서를
+ * 바꿀 수 있나요" — 1부터, orderValues)와 새로 추가·다른 날에서 옮겨 온 일(그날 가장 큰 값 + 1 — nextSortOrder, 그날 맨 아래로). 반복 할 일로
+ * 만든 일·예전 할 일은 0(등록 순서대로 맨 위쪽).
+ */
 export function compareTodo(
   a: Pick<Todo, "id" | "todo_date" | "sort_order" | "created_at">,
   b: Pick<Todo, "id" | "todo_date" | "sort_order" | "created_at">
@@ -85,6 +89,35 @@ export function compareTodo(
   if (a.created_at !== b.created_at) return a.created_at < b.created_at ? -1 : 1;
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
+
+/** 순서 바꾸기 — 그날 안 끝낸 할 일 id들(보이는 순서)에서 하나를 위(-1)·아래(+1)로 한 칸. 이미 끝이거나 없으면 null */
+export function moveInOrder(ids: readonly string[], id: string, delta: -1 | 1): string[] | null {
+  const from = ids.indexOf(id);
+  const to = from + delta;
+  if (from < 0 || to < 0 || to >= ids.length) return null;
+  const next = [...ids];
+  [next[from], next[to]] = [next[to], next[from]];
+  return next;
+}
+
+/** 바꾼 순서를 순서 칸 값으로 — 맨 위부터 1, 2, 3 … */
+export function orderValues(ids: readonly string[]): Map<string, number> {
+  return new Map(ids.map((id, i) => [id, i + 1]));
+}
+
+/** 바꾼 순서를 바로 보이게 — 그날 할 일 중 ids에 든 것만 순서 칸을 바꾼 목록(저장되면 서버 값으로 바뀜) */
+export function withOrder(todos: Todo[], date: string, ids: readonly string[]): Todo[] {
+  const values = orderValues(ids);
+  return todos.map((t) => (t.todo_date === date && values.has(t.id) ? { ...t, sort_order: values.get(t.id)! } : t));
+}
+
+/** 그날 맨 아래로 들어갈 순서 칸 값 — 그날 할 일들의 가장 큰 값 + 1(없으면 1) */
+export function nextSortOrder(values: readonly number[]): number {
+  return Math.max(0, ...values.filter(Number.isFinite)) + 1;
+}
+
+/** 한 번에 순서를 바꿀 수 있는 할 일 수(그날 안 끝낸 일) */
+export const TODO_REORDER_MAX = 200;
 
 /** 여러 번 나눠 불러온 목록(그 달·오늘·지난 일)을 하나로 — 같은 할 일은 한 번만, 날짜·순서대로 */
 export function mergeTodos(...lists: Todo[][]): Todo[] {
