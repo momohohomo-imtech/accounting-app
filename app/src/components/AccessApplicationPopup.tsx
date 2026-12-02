@@ -7,11 +7,11 @@ import { useEscapeKey } from "@/lib/useEscapeKey";
 import { usePrintFitToPage } from "@/lib/usePrintFitToPage";
 
 // 원청(기아 오토랜드 화성공장)이 준 엑셀 양식("공사 출입자 명부" 시트, 인쇄 영역 A1:AV30)을 칸 너비·줄 높이·글꼴·
-// 테두리·로고 위치·문구까지 그대로 재현한 팝업(사용자 요청 "작성지 동일하게, 색상·규격 전부"). 출입명단의 인원 정보로
-// 자동 기입하되 화면에서 항목을 자유롭게 추가·수정한 뒤 인쇄 — 개인정보 동의·보안서약은 실제 서명 전에 자동으로 체크되면
-// 안 되므로 항상 빈 상태(□)로 시작함.
-// 인쇄는 엑셀 페이지 설정 그대로: A4 세로, 여백 좌우 12mm·위아래 6mm, 가로·세로 가운데, 81%(엑셀 "1페이지에 맞추기"가
-// 저장해 둔 배율 — 행을 늘려 한 장을 넘으면 그만큼 더 줄임), 아래 왼쪽에 원본 바닥글.
+// 테두리·색·로고 위치·문구까지 그대로 재현한 팝업(사용자 요청 "작성지 동일하게, 색상·규격 전부" 10/30, 새 양식으로 교체 12/2
+// "출입신청서 양식 이걸로"). 출입명단의 인원 정보로 자동 기입하되 화면에서 항목을 자유롭게 추가·수정한 뒤 인쇄 — 개인정보
+// 동의·보안서약은 실제 서명 전에 자동으로 체크되면 안 되므로 항상 빈 상태(□)로 시작함.
+// 인쇄는 엑셀 페이지 설정 그대로: A4 세로, 여백 좌우 12mm·위아래 6mm, 가로·세로 가운데, 89%(엑셀 "1페이지에 맞추기"가
+// 저장해 둔 배율 — 아래 PRINT_SCALE, 행을 늘려 한 장을 넘으면 그만큼 더 줄임), 바닥글 없음(새 양식에서 빠짐).
 
 type Member = { name: string; phone: string | null; birthDate: string | null; note: string };
 
@@ -30,14 +30,18 @@ type Row = {
 const MIN_ROWS = 20;
 
 // 엑셀 열 너비를 인쇄 크기(pt)로 — 너비 2 = 12.375pt, 2.625 = 16.125pt, 1.375 = 8.625pt(열 너비 × 8px + 0.5px, 96dpi).
-// 이 크기라야 엑셀이 저장해 둔 인쇄 배율 81%(A4 폭 186mm ÷ 표 폭)가 나옴. A~AV 48칸.
+// A~AT 46칸은 너비 2, AU 2.625, AV 1.375 — 48칸. (예전 양식은 개인정보수집·보안 서약 칸 AC~AP가 2.625라 표가 더 넓었음.)
 const N = 12.375;
 const W = 16.125;
-const COLS: number[] = [...Array<number>(28).fill(N), ...Array<number>(14).fill(W), ...Array<number>(4).fill(N), W, 8.625];
-const SHEET_WIDTH = COLS.reduce((sum, w) => sum + w, 0); // 646.5pt
+const COLS: number[] = [...Array<number>(46).fill(N), W, 8.625];
+const SHEET_WIDTH = COLS.reduce((sum, w) => sum + w, 0); // 594pt
 // 줄 높이(pt) — 엑셀 1~30행.
 const ROW = { title: 30.75, gap: 4.5, info: 29.25, consent: 101.25, security: 63.75, cell: 25.5, notice: 42.75, gap2: 3.75, logo: 18 };
-const PRINT_SCALE = 0.81;
+// 인쇄 배율 — 엑셀이 저장해 둔 89%. 이 칸 크기로 89%면 인쇄 폭(A4 210 − 좌우 여백 24 = 186mm)을 0.5mm 넘어서 폭에 딱 맞는
+// 배율(88.8%)로 줄임(엑셀은 열 너비를 프린터 단위로 따로 재서 0.3%쯤 차이 남). 예전 양식(646.5pt)은 81%였음.
+const EXCEL_PRINT_SCALE = 0.89;
+const PRINT_WIDTH_PT = (186 / 25.4) * 72;
+const PRINT_SCALE = Math.min(EXCEL_PRINT_SCALE, PRINT_WIDTH_PT / SHEET_WIDTH);
 
 // 글꼴 — 원본은 기아 전용 글꼴(기아 Light·Medium·Bold, 굵게). 그 글꼴이 깔린 PC면 그대로, 없으면 맑은 고딕.
 const KIA_LIGHT = "'기아 Light', 'KIA Light', '맑은 고딕', 'Malgun Gothic', sans-serif";
@@ -45,21 +49,23 @@ const KIA_MEDIUM = "'기아 Medium', 'KIA Medium', '맑은 고딕', 'Malgun Goth
 const KIA_BOLD = "'기아 Bold', 'KIA Bold', '맑은 고딕', 'Malgun Gothic', sans-serif";
 const GULIM = "'굴림', Gulim, '맑은 고딕', 'Malgun Gothic', sans-serif";
 
-// 원본 문구 그대로(띄어쓰기·"개이정보"·따옴표 모양 포함).
+// 원본 문구 그대로(띄어쓰기·따옴표 모양·빈 줄 포함 — 새 양식은 "개이정보" 오타를 고쳤고, 서약서는 제목 아래 빈 줄 + 2줄,
+// 예전 "/ 불법체류자 미 입문 확인 서" 제목과 3번 줄은 빠짐).
 const CONSENT_TEXT = ` ■ 개인정보 수집 및 이용 동의서
 
  1. 개인정보 수집,이용 목적: (주)기아(이하 “회사“)방문 예약 및 회사 정보보호를 위한 기록 보존
- 2. 개이정보 수집항목 : 소속(업체명),성명,생년월일, 전화번호
+ 2. 개인정보 수집항목 : 소속(업체명),성명,생년월일, 전화번호
  3. 개인정보 보유 및 이용기간 : 마지막 방문일로 부터 3년 경과 후 폐기
  4. 귀하는 개인정보의 수집,이용에 대한 동의를 거부할 권리가 있으나, 동의거부 시 회사 내 출입이 제한될 수 있습니다.
   (주)기아가 위와같이 개인정보 수집 이용함에 동의 합니다`;
-const SECURITY_TEXT = ` ■ 사진 및 동영상 미촬영 보안 서약서 / 불법체류자 미 입문 확인 서
+const SECURITY_TEXT = ` ■ 사진 및 동영상 미촬영 보안 서약서
+
  1. 본인은 ㈜기아 오토랜드 화성공장에 출입하여 사진 및 동영상 촬영을 하지 않을것을 서약합니다.
- 2. 추후 사내 촬영으로 인한 사진 및 동영상 유출 시 해당업체 및 서약자 본인이 민형사상 책임을 질것을 확인합니다.
- 3. 본 업체는 하기 출입인원에 대해 불법체류자가 없음을 확인 하였습니다.`;
+ 2. 추후 사내 촬영으로 인한 사진 및 동영상 유출 시 해당업체 및 서약자 본인이 민형사상 책임을 질것을 확인합니다.`;
 const NOTICE_TEXT = `인원수에 맞게 신분증 제출 (명단제출 -> 선출입 후 명단으로 출입보안 승인)
  - 출입보안 미등록 시 공사진행 불가합니다.`;
-const FOOTER_TEXT = "본 문서는 현대자동차·기아의 정보자산으로 관련 법령에 의해 보호받습니다.";
+// 표 머리(7행) 칸 색 — 엑셀 채우기 색 indexed 41(기본 색표의 연한 옥색).
+const HEADER_FILL = "#ccffff";
 
 // 테두리 — 바깥(왼쪽·오른쪽·맨 위 줄)은 중간 굵기, 안쪽과 맨 아래는 가는 선(엑셀 thin·medium).
 const THIN = "0.75pt solid #000";
@@ -167,7 +173,7 @@ export function AccessApplicationPopup({
   onClose: () => void;
 }) {
   useEscapeKey(true, onClose);
-  // 인쇄 칸 높이 285mm(A4 297 − 위아래 여백 6mm) — 반올림으로 둘째 장이 생기지 않게 1mm 덜.
+  // 인쇄 칸 높이 285mm(A4 297 − 위아래 여백 6mm) — 반올림으로 둘째 장이 생기지 않게 1mm 덜. 폭은 PRINT_SCALE이 맞춤.
   const printRef = usePrintFitToPage<HTMLDivElement>(284, false, PRINT_SCALE);
 
   const [companyField, setCompanyField] = useState("에스 제이 씨");
@@ -224,7 +230,7 @@ export function AccessApplicationPopup({
 
           {/* 화면: 양식 크기 그대로(휴대폰은 옆으로 넘김, 오른쪽 여백은 줄 삭제 버튼 자리). 인쇄: 인쇄 칸(186 × 284mm) 가운데.
               표를 스크롤 상자 바로 아래에 두지 않음 — 목록 표용 휴대폰 규칙(첫 칸 고정·폭 제한)이 양식 칸 너비를 바꿈. */}
-          <div className="overflow-x-auto pb-1 print:relative print:flex print:h-[284mm] print:items-center print:justify-center print:overflow-visible print:pb-0">
+          <div className="overflow-x-auto pb-1 print:flex print:h-[284mm] print:items-center print:justify-center print:overflow-visible print:pb-0">
             <div className="pr-12 print:pr-0">
               <div
                 ref={printRef}
@@ -251,7 +257,7 @@ export function AccessApplicationPopup({
                             position: "absolute",
                             left: "129.04pt",
                             top: "1.37pt",
-                            width: "384.88pt",
+                            width: "347.38pt",
                             height: "28.63pt",
                             display: "flex",
                             alignItems: "center",
@@ -348,7 +354,7 @@ export function AccessApplicationPopup({
                           key={label}
                           colSpan={span}
                           scope="col"
-                          style={{ ...cellStyle({ left: i === 0, right: i === all.length - 1 }), ...LABEL, background: "#fff" }}
+                          style={{ ...cellStyle({ left: i === 0, right: i === all.length - 1 }), ...LABEL, background: HEADER_FILL }}
                         >
                           {label}
                         </th>
@@ -424,7 +430,7 @@ export function AccessApplicationPopup({
                     <tr style={{ height: `${ROW.gap2}pt` }}>
                       <td colSpan={48} style={EDGE_CELL} />
                     </tr>
-                    {/* 30행: 작은 KIA 로고 + "AutoLand화성"(굴림 12pt 굵게) — 엑셀 그림 위치·W열 그대로 */}
+                    {/* 30행: 작은 KIA 로고 + "AutoLand화성"(굴림 12pt 굵게) + 오른쪽 끝 DOING 로고 — 엑셀 그림 위치·W열 그대로 */}
                     <tr style={{ height: `${ROW.logo}pt` }}>
                       <td colSpan={48} style={{ ...EDGE_CELL, position: "relative" }}>
                         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -449,19 +455,18 @@ export function AccessApplicationPopup({
                         >
                           AutoLand화성
                         </span>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src="/doing-logo-form.png"
+                          alt="DOING"
+                          style={{ position: "absolute", left: "529.46pt", top: "0.88pt", width: "51.09pt", height: "15.75pt" }}
+                        />
                       </td>
                     </tr>
                   </tbody>
                 </table>
               </div>
             </div>
-            {/* 원본 바닥글(아래 왼쪽, 10pt) — 인쇄에만 */}
-            <p
-              className="hidden print:absolute print:bottom-0 print:left-0 print:block"
-              style={{ fontFamily: "Calibri, '맑은 고딕', 'Malgun Gothic', sans-serif", fontSize: "10pt", color: "#000", margin: 0 }}
-            >
-              {FOOTER_TEXT}
-            </p>
           </div>
         </div>
       </div>

@@ -17,7 +17,7 @@ import { useEffect, useRef } from "react";
 // 반입반출증처럼 품목 수에 따라 페이지가 늘어나는 양식)을 렌더링할 때 쓴다 — 켜져
 // 있으면 전체 내용을 무조건 1페이지 높이로 욱여넣으려 하므로, 의도한 페이지 나눔을
 // 깨버린다.
-// maxScale: 늘 이 배율 이하로 인쇄(엑셀이 저장해 둔 인쇄 배율을 그대로 쓰는 양식 — 출입신청서 81%), 넘치면 그보다 더 줄임.
+// maxScale: 늘 이 배율 이하로 인쇄(엑셀이 저장해 둔 인쇄 배율을 그대로 쓰는 양식 — 출입신청서 89%), 넘치면 그보다 더 줄임.
 export function usePrintFitToPage<T extends HTMLElement>(pageHeightMm = 270, disabled = false, maxScale = 1) {
   const ref = useRef<T | null>(null);
 
