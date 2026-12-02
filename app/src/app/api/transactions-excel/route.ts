@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import ExcelJS from "exceljs";
 import { requireWriterForApi } from "@/lib/apiAuth";
-import { nowKst } from "@/lib/kstDate";
+import { nowKstParts } from "@/lib/kstDate";
 import { parseTransactionSheet } from "@/lib/transactionExcel";
 
 // 엑셀 거래 일괄 등록 — 표를 첫 줄 머리글 이름으로 읽음(lib/transactionExcel.ts). 예전엔 제미나이가 읽었지만
@@ -54,7 +54,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "엑셀 파일을 읽지 못했습니다." }, { status: 400 });
   }
 
-  const rows = parseTransactionSheet(table, nowKst().year);
+  const rows = parseTransactionSheet(table, nowKstParts().date);
   if (rows.length === 0) {
     return NextResponse.json({
       error:

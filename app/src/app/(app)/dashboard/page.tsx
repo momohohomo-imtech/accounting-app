@@ -34,10 +34,15 @@ import { Card } from "@/components/ui/Card";
 import { cx } from "@/lib/cx";
 import { fetchAllRows, fetchAllCreditPayments } from "@/lib/supabaseFetchAll";
 import {
+  billedSalesByProject,
+  earlierSplitLabel,
+  earlierYearLabel,
+  earlierYearReceivables,
   expectedReceivableByStatus as receivableByStatus,
   receivedSalesByProject,
   RECEIVABLE_STATUSES,
 } from "@/lib/expectedReceivable";
+import { loadEarlierOpenProjects } from "@/lib/projectTxLoad";
 import { nowKst, kstDateTime } from "@/lib/kstDate";
 import { PROJECT_STATUS_AWAITING_PAYMENT } from "@/lib/projectStatus";
 import { getCurrentRole } from "@/lib/currentRole";
@@ -171,6 +176,15 @@ export default async function DashboardPage({
 
   // 외상 정산 이력 — 장부 표시(정산 전 외상 숨김)·외상 잔액·수금 예정액(이미 받은 매출)이 같이 쓴다.
   const creditPaymentsPromise = fetchAllCreditPayments(supabase);
+  // 올해 화면의 "이전 연도 수금"·1~5월 "지난해 연말 점검"(12/2 사용자 결정) — 앞 해 프로젝트 중 받을 금액이 남았을 수 있는 것과 그
+  // 거래(lib/projectTxLoad.ts). 다른 해를 볼 땐 조회 안 함, 못 불러오면 그 두 줄만 안 보임(대시보드는 그대로 열림).
+  const earlierPromise =
+    selectedYear === currentYear
+      ? loadEarlierOpenProjects(supabase, selectedYear).catch((err) => {
+          console.error(err);
+          return null;
+        })
+      : Promise.resolve(null);
   // 백업 상태 — 백업 기록은 관리자·직원만 읽을 수 있어서(조회 전용 계정은 빈 목록) 그 두 역할에만 보여 줌. 가장 최근 백업과
   // 가장 최근 자동 백업만(줄 수 칸은 095 SQL 실행 전이면 없어서 select("*")).
   const backupRecordsPromise = getCurrentRole().then(async (role) => {
@@ -514,6 +528,27 @@ export default async function DashboardPage({
     ? unbilledRemainingByGroup(yearProjects, o.projectTx, o.agencyByProject).filter((g) => g.remaining > 0)
     : [];
   const yearEndRemaining = yearEndRows.reduce((s, g) => s + g.remaining, 0);
+  // 이전 연도 수금 — 1월부터 기본 화면(올해)의 수금 예정액에서 빠지는 앞 해 프로젝트의 남은 수금(수금 예정액과 같은 계산, 숫자는 그대로
+  // 두고 확인 사항에 따로). 지난해 연말 점검 — 1~5월(종합소득세 신고까지)에 지난해 세금계산서 미발행 묶음이 남아 있으면(연말 점검과 같은 계산).
+  const earlier = await earlierPromise;
+  const earlierReceivable = earlier
+    ? earlierYearReceivables(
+        earlier.projects,
+        earlier.agencyByProject,
+        receivedSalesByProject(earlier.projectTx, payments),
+        billedSalesByProject(earlier.projectTx)
+      )
+    : null;
+  const earlierSplit = earlierReceivable ? earlierSplitLabel(earlierReceivable) : "";
+  const lastYearEndRows =
+    earlier && today.month <= 5
+      ? unbilledRemainingByGroup(
+          earlier.projects.filter((p) => p.year === currentYear - 1),
+          earlier.projectTx,
+          earlier.agencyByProject
+        ).filter((g) => g.remaining > 0)
+      : [];
+  const lastYearEndRemaining = lastYearEndRows.reduce((s, g) => s + g.remaining, 0);
   // 고정지출: 몇 달 나오다 최근 4달·이번 달에 매입이 없는 지정 줄(lib/fixedExpense.ts stoppedFixedRow) — 끝난 계약이면 지정 해제.
   const stoppedFixed = o.fixedCostRows.filter((r) => r.stopped);
   const backupIssue = Boolean(backup && (backup.autoStale || !backup.latest || backup.latestComplete === false));
@@ -521,6 +556,8 @@ export default async function DashboardPage({
     Number(backupIssue) +
     Number(duplicateGroupCount + uncategorized.length > 0) +
     Number(yearEndRows.length > 0) +
+    Number((earlierReceivable?.count ?? 0) > 0) +
+    Number(lastYearEndRows.length > 0) +
     Number(stoppedFixed.length > 0);
 
   return (
@@ -666,6 +703,16 @@ export default async function DashboardPage({
                 {yearEndRows.length > 0 && (
                   <CheckItem href={`/projects?year=${selectedYear}`} label="연말 점검" tone="amber">
                     {`세금계산서 미발행 ${yearEndRows.length}건 · 남은 발행 예정액 ${formatWon(yearEndRemaining)} — 연내 발행 또는 귀속 연도 변경 확인`}
+                  </CheckItem>
+                )}
+                {earlierReceivable && earlierReceivable.count > 0 && (
+                  <CheckItem href={`/projects?year=${earlierReceivable.years[0].year}`} label="이전 연도 수금" tone="amber">
+                    {`${earlierReceivable.years.map(earlierYearLabel).join(" · ")} 수금 예정${earlierSplit ? `(${earlierSplit})` : ""} — ${selectedYear}년 수금 예정액 미포함`}
+                  </CheckItem>
+                )}
+                {lastYearEndRows.length > 0 && (
+                  <CheckItem href={`/projects?year=${currentYear - 1}`} label={`${currentYear - 1}년 연말 점검`} tone="amber">
+                    {`세금계산서 미발행 ${lastYearEndRows.length}건 · 남은 발행 예정액 ${formatWon(lastYearEndRemaining)} — 발행분은 매출 등록, 미발행분은 귀속 연도 ${currentYear}년 변경 확인`}
                   </CheckItem>
                 )}
                 {stoppedFixed.length > 0 && (

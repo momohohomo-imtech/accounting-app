@@ -6,6 +6,7 @@
 //  - 앱에만 있음: 앱에 "세금계산서 발행"으로 적었는데 홈택스에 없는 거래
 //  - 날짜·금액 다름: 거래처가 같은데 날짜만 다르거나(45일 안) 같은 날인데 금액이 다른 것
 //  - 세금계산서 표시 빠짐: 홈택스 계산서와 맞는데 앱 거래에 "세금계산서 발행" 체크가 없는 것
+import { todayString } from "@/lib/format";
 import { parseExcelDate, parseExcelNumber } from "@/lib/transactionExcel";
 
 export type InvoiceKind = "매출" | "매입";
@@ -41,7 +42,9 @@ const digits = (s: string) => s.replace(/\D/g, "");
 /** 홈택스 목록 표(줄 × 칸 글자) → 계산서. 머리글 줄(작성일자·공급가액이 있는 줄)을 위쪽 15줄에서 찾음. */
 export function parseHometaxSheet(
   table: string[][],
-  kind: InvoiceKind
+  kind: InvoiceKind,
+  /** 한국 날짜 "YYYY-MM-DD" — 연도 없이 적은 작성일자의 해(parseExcelDate, 홈택스 파일은 보통 연도까지 있음) */
+  today: string = todayString()
 ): { invoices: HometaxInvoice[]; detectedKind: InvoiceKind | null; error: string | null } {
   const rows = table.map((r) => r.map((c) => (c ?? "").toString().trim()));
   const headerIndex = rows.slice(0, 15).findIndex((r) => {
@@ -79,12 +82,11 @@ export function parseHometaxSheet(
   const totalCol = col("합계금액");
   const itemCol = col("품목명");
 
-  const defaultYear = new Date().getFullYear();
   const seen = new Set<string>();
   const invoices: HometaxInvoice[] = [];
   rows.slice(headerIndex + 1).forEach((r, i) => {
     const get = (c: number) => (c >= 0 ? (r[c] ?? "") : "");
-    const date = parseExcelDate(get(dateCol), defaultYear);
+    const date = parseExcelDate(get(dateCol), today);
     if (!date) return; // 합계·안내 줄
     const approvalNo = get(approvalCol);
     // "품목 포함"으로 받으면 계산서 한 장이 품목 수만큼 여러 줄 — 승인번호로 한 번만(금액은 계산서 기준이라 줄마다 같음).

@@ -2,6 +2,7 @@ import { isLedgerVisible, remainingBalance, transactionTotal } from "@/lib/credi
 import { salesSupplyOf, type VatBasisRow } from "@/lib/vatBasis";
 import { activeGroups, sumByProject, type OutlookProject } from "@/lib/projectProfit";
 import { PROJECT_STATUS_AWAITING_PAYMENT } from "@/lib/projectStatus";
+import { formatWon } from "@/lib/format";
 import type { CreditPayment } from "@/lib/types";
 
 type ProjectSalesRow = VatBasisRow & { id: string; payment_type: string; project_id: string | null };
@@ -64,6 +65,50 @@ export function expectedReceivableByStatus(
 
 // 받을 금액이 있는 상태 — 대시보드 수금 예정액과 같음(검토중은 수주 전, 수금 완료·기타는 받을 것 없음).
 export const RECEIVABLE_STATUSES = ["ongoing", "done", PROJECT_STATUS_AWAITING_PAYMENT] as const;
+
+// ── 이전 연도 프로젝트의 남은 수금(12/2 연말 점검, 사용자 결정 "추천대로") ──
+// 1월이 되면 대시보드·프로젝트 목록의 기본이 올해라, 작년(그 전) 프로젝트의 남은 수금이 수금 예정액·목록 합계에서 빠짐 — 그 숫자들은
+// 그대로 두고 올해 화면에 따로 한 줄로 알림(대시보드 확인 사항·프로젝트 목록). 단위·금액은 수금 예정액과 같은 계산(activeGroups —
+// 진행중·공사 완료·완료 수금대기, 어미 + "타 프로젝트 귀속" 하위, 수주예상액 − 받은 매출, 0 아래로 안 내려감)이고 받을 금액이 남은
+// 단위만 셈. 남은 금액은 입금 대기(계산서를 끊었는데 아직 못 받은 것)와 계산서 미발행으로 나눔(둘의 합 = 남은 금액). 해 = 단위 대표의 귀속 연도.
+export type EarlierYearReceivable = { year: number; count: number; amount: number; waiting: number; unbilled: number };
+
+export function earlierYearReceivables<P extends OutlookProject & { year: number }>(
+  projects: P[],
+  agencyByProject: Map<string, number>,
+  receivedByProject: Map<string, number>,
+  billedByProject: Map<string, number>
+) {
+  const byYear = new Map<number, EarlierYearReceivable>();
+  for (const unit of activeGroups(projects, RECEIVABLE_STATUSES)) {
+    const received = sumByProject(unit.members, receivedByProject);
+    const amount = remainingReceivable(unit.quote, sumByProject(unit.members, agencyByProject), received);
+    if (amount <= 0) continue;
+    const waiting = Math.min(amount, Math.max(0, sumByProject(unit.members, billedByProject) - received));
+    const year = unit.members[0].year;
+    const row = byYear.get(year) ?? { year, count: 0, amount: 0, waiting: 0, unbilled: 0 };
+    row.count += 1;
+    row.amount += amount;
+    row.waiting += waiting;
+    row.unbilled += amount - waiting;
+    byYear.set(year, row);
+  }
+  const years = [...byYear.values()].sort((a, b) => b.year - a.year);
+  const sum = (key: "count" | "amount" | "waiting" | "unbilled") => years.reduce((s, y) => s + y[key], 0);
+  return { years, count: sum("count"), amount: sum("amount"), waiting: sum("waiting"), unbilled: sum("unbilled") };
+}
+
+/** 이전 연도 수금 한 해 — "2026년 1건 30,000,000원" */
+export function earlierYearLabel(y: Pick<EarlierYearReceivable, "year" | "count" | "amount">) {
+  return `${y.year}년 ${y.count}건 ${formatWon(y.amount)}`;
+}
+
+/** 이전 연도 수금 나눔 — "입금 대기 …원 · 계산서 미발행 …원"(0원인 쪽은 뺌) */
+export function earlierSplitLabel(e: Pick<EarlierYearReceivable, "waiting" | "unbilled">) {
+  return [e.waiting > 0 && `입금 대기 ${formatWon(e.waiting)}`, e.unbilled > 0 && `계산서 미발행 ${formatWon(e.unbilled)}`]
+    .filter(Boolean)
+    .join(" · ");
+}
 
 // 미수 금액(받을 금액) — 프로젝트 목록 미수 금액 칸·묶음 요약 줄, 프로젝트 보고서 남은 금액, 보고서 메뉴 프로젝트별 손익·프로젝트
 // 요약이 같이 씀. 대시보드 수금 예정액과 같은 단위·상태(activeGroups — 진행중·공사 완료·완료 수금대기, 어미 + "타 프로젝트 귀속"

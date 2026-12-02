@@ -1,4 +1,6 @@
 import { cookies } from "next/headers";
+import Link from "next/link";
+import { Fragment } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { effectiveStatusParam, PROJECT_STATUS_FILTER_COOKIE } from "@/lib/projectStatusFilter";
 import { one } from "@/lib/relations";
@@ -33,7 +35,16 @@ import { updateProjectsPageMemo } from "@/lib/actions/projectsPageMemo";
 import { fetchAllRowsIn, fetchAllCreditPayments, fetchAllData } from "@/lib/supabaseFetchAll";
 import { purchaseCostOf } from "@/lib/vatBasis";
 import { groupProjectProfit } from "@/lib/projectProfit";
-import { expectedReceivableByStatus, receivableOf, receivedSalesByProject } from "@/lib/expectedReceivable";
+import {
+  billedSalesByProject,
+  earlierSplitLabel,
+  earlierYearLabel,
+  earlierYearReceivables,
+  expectedReceivableByStatus,
+  receivableOf,
+  receivedSalesByProject,
+} from "@/lib/expectedReceivable";
+import { loadEarlierOpenProjects } from "@/lib/projectTxLoad";
 import { nowKst } from "@/lib/kstDate";
 import { listTotals, listUnits } from "@/lib/projectListTotals";
 
@@ -154,6 +165,15 @@ async function ProjectListSection({
   const selectedYear = year ? Number(year) : currentYear;
   // 연말 점검은 그 해 10월부터(지난 해는 늘) — 계산서를 다 못 끊을 프로젝트를 귀속 연도 다음 해로 옮길 때.
   const showYearEndCheck = selectedYear < currentYear || (selectedYear === currentYear && today.month >= 10);
+  // 올해 목록이면 앞 해 프로젝트의 남은 수금을 따로 한 줄(12/2 사용자 결정 — 1월부터 이 목록 합계에서 빠지는 작년 수금, 대시보드 "이전 연도
+  // 수금"과 같은 계산). 못 불러오면 그 줄만 안 보임.
+  const earlierPromise =
+    selectedYear === currentYear
+      ? loadEarlierOpenProjects(supabase, selectedYear).catch((err) => {
+          console.error(err);
+          return null;
+        })
+      : Promise.resolve(null);
   // 상태 필터는 체크박스로 여러 개를 동시에 고를 수 있어서 콤마로 구분된 값으로 옴.
   const statusList = status ? status.split(",").filter(Boolean) : [];
 
@@ -574,6 +594,18 @@ async function ProjectListSection({
     agencyByProject,
     receivedByProject
   );
+  // 이전 연도 수금(올해 목록일 때만) — 외상 정산 이력은 위 조회 것(올해 프로젝트가 없어 안 읽었으면 여기서).
+  const earlier = await earlierPromise;
+  const earlierReceivable =
+    earlier && earlier.projects.length > 0
+      ? earlierYearReceivables(
+          earlier.projects,
+          earlier.agencyByProject,
+          receivedSalesByProject(earlier.projectTx, projectIds.length ? creditPayments : await fetchAllCreditPayments(supabase)),
+          billedSalesByProject(earlier.projectTx)
+        )
+      : null;
+  const earlierSplit = earlierReceivable ? earlierSplitLabel(earlierReceivable) : "";
   // 공사완료 예상 미수액 — 완료 수금대기(귀속 하위는 어미 상태)의 미수 금액(예전엔 받은 돈을 빼지 않은 수주예상액 합계였음).
   // 대시보드 "공사 완료 · 수금 대기"와 같은 계산.
   const awaitingReceivable = expectedReceivableByStatus(
@@ -598,6 +630,22 @@ async function ProjectListSection({
             </p>
             <p className="mt-1 tabular-nums text-xl font-bold text-red-600">{formatWon(awaitingReceivable.amount)}</p>
           </CollapsibleSection>
+        )}
+
+        {earlierReceivable && earlierReceivable.count > 0 && (
+          <p className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 print:hidden">
+            <span className="font-semibold">이전 연도 프로젝트 수금 예정</span>{" "}
+            {earlierReceivable.years.map((y, i) => (
+              <Fragment key={y.year}>
+                {i > 0 && " · "}
+                <Link href={`/projects?year=${y.year}`} className="whitespace-nowrap underline decoration-amber-400 underline-offset-2">
+                  {earlierYearLabel(y)}
+                </Link>
+              </Fragment>
+            ))}
+            {earlierSplit && ` (${earlierSplit})`}
+            <span className="text-amber-700"> — {selectedYear}년 목록 합계·대시보드 수금 예정액에는 미포함</span>
+          </p>
         )}
 
         <PageMemo

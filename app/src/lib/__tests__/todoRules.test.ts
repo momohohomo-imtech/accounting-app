@@ -182,3 +182,21 @@ test("입력 다듬기·확인: 고른 방식의 칸만 남기고, 빠진 값은
   assert.equal(scheduleProblem(normalizeRuleInput({ ...base, content: "" })), null);
   assert.equal(scheduleProblem(normalizeRuleInput({ ...base, content: "", weekdays: [] })), "요일을 하나 이상 골라 주세요.");
 });
+
+test("해 넘김: 12월 28일까지 만든 반복을 1월에 열면 새해 몫(매달 1일·월요일·말일), 예정도 새해 달력에", () => {
+  const monthly = rule({ id: "m", repeat_kind: "monthly_day", weekdays: [], month_day: 1, start_date: "2026-10-01", generated_until: "2026-12-28" });
+  const monday = rule({ id: "w", weekdays: [1], generated_until: "2026-12-28" });
+  const lastDay = rule({ id: "l", repeat_kind: "monthly_day", weekdays: [], month_day: 31, generated_until: "2026-12-28" });
+  // 1월 1일 새벽에 처음 열면 그날 몫까지
+  assert.deepEqual(generationPlan(monthly, "2027-01-01"), { dates: ["2027-01-01"], until: "2027-01-01" });
+  // 며칠 못 열었어도(1월 5일) 빠진 날 몫 — 1월 1일(금)·1월 4일(월), 말일 반복은 12월 31일
+  assert.deepEqual(generationPlan(monthly, "2027-01-05"), { dates: ["2027-01-01"], until: "2027-01-05" });
+  assert.deepEqual(generationPlan(monday, "2027-01-05"), { dates: ["2027-01-04"], until: "2027-01-05" });
+  assert.deepEqual(generationPlan(lastDay, "2027-01-05"), { dates: ["2026-12-31"], until: "2027-01-05" });
+  // 12월 31일까지 만든 뒤 1월 달력의 예정
+  const madeDec = { ...monday, generated_until: "2026-12-31" };
+  assert.deepEqual(
+    upcomingPreviews([madeDec], "2027-01-01", "2027-01-31", "2026-12-31", []).map((p) => p.date),
+    ["2027-01-04", "2027-01-11", "2027-01-18", "2027-01-25"]
+  );
+});
