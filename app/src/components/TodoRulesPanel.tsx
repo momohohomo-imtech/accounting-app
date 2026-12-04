@@ -34,6 +34,7 @@ import { rowButtonClass, rowDeleteButtonClass, rowHoverClass } from "@/component
 // 할 일 탭 "반복 할 일"(112 SQL todo_rules, 11/30 사용자 요청 "매달 혹은 매주 특정 요일에 할 일") — 목록 표(머리글 정렬)와 추가·수정 칸.
 // 반복 날이 되면 보통 할 일로 올라옴(관리자·직원이 할 일 탭·대시보드를 열 때 — lib/todoRuleLoad.ts), 달력엔 앞으로 올 날이 "예정"으로.
 // 고치거나 지워도 이미 만든 할 일은 그대로. 관리자·직원만 고침(조회 전용은 목록만). 날짜 계산은 lib/todoRules.ts.
+// 1순위(113 SQL, 12/4 사용자 결정 "추천대로") — 입력칸 "1순위" 체크면 그 반복으로 생기는 할 일이 1순위(빨간 줄·맨 위), 표의 할 일 칸에 빨간 "1순위".
 
 const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0]; // 월요일부터
 const KINDS: { kind: RepeatKind; label: string }[] = [
@@ -63,12 +64,23 @@ type Draft = {
   nthWeekday: number;
   start: string;
   end: string;
+  priority: boolean;
 };
 
 function defaultDraft(today: string): Draft {
   const day = Number(today.slice(8, 10));
   const wd = weekdayOf(today);
-  return { content: "", kind: "weekly", weekdays: [wd], monthDay: day, nth: Math.min(5, Math.ceil(day / 7)), nthWeekday: wd, start: today, end: "" };
+  return {
+    content: "",
+    kind: "weekly",
+    weekdays: [wd],
+    monthDay: day,
+    nth: Math.min(5, Math.ceil(day / 7)),
+    nthWeekday: wd,
+    start: today,
+    end: "",
+    priority: false,
+  };
 }
 
 function draftOf(rule: TodoRule, today: string): Draft {
@@ -82,10 +94,12 @@ function draftOf(rule: TodoRule, today: string): Draft {
     nthWeekday: rule.nth_weekday ?? base.nthWeekday,
     start: rule.start_date,
     end: rule.end_date ?? "",
+    priority: rule.priority === true,
   };
 }
 
-function inputOf(draft: Draft, paused: boolean): TodoRuleInput {
+/** 저장할 값 — 1순위는 113 SQL을 실행했을 때만(priorityReady) 넣음 */
+function inputOf(draft: Draft, paused: boolean, priorityReady: boolean): TodoRuleInput {
   return normalizeRuleInput({
     content: draft.content,
     repeat_kind: draft.kind,
@@ -96,6 +110,7 @@ function inputOf(draft: Draft, paused: boolean): TodoRuleInput {
     start_date: draft.start,
     end_date: draft.end || null,
     paused,
+    ...(priorityReady ? { priority: draft.priority } : {}),
   });
 }
 
@@ -115,7 +130,18 @@ function dayText(date: string, today: string): string {
   return rel ? `${rel} ${shortTodoDate(date, today)}` : shortTodoDate(date, today);
 }
 
-export function TodoRulesPanel({ rules, today, canEdit }: { rules: TodoRule[]; today: string; canEdit: boolean }) {
+export function TodoRulesPanel({
+  rules,
+  today,
+  canEdit,
+  priorityReady = false,
+}: {
+  rules: TodoRule[];
+  today: string;
+  canEdit: boolean;
+  /** 113 SQL(1순위 칸)을 실행했는지 — false면 입력칸에 1순위 체크 없음 */
+  priorityReady?: boolean;
+}) {
   const pending = useGlobalPending();
   const confirm = useConfirm();
   const [open, setOpen] = useState(false);
@@ -239,6 +265,7 @@ export function TodoRulesPanel({ rules, today, canEdit }: { rules: TodoRule[]; t
               key={formFor ?? ""}
               rule={editingRule}
               today={today}
+              priorityReady={priorityReady}
               leaveRef={leaveRef}
               onClose={() => {
                 leaveRef.current = async () => true;
@@ -275,6 +302,9 @@ export function TodoRulesPanel({ rules, today, canEdit }: { rules: TodoRule[]; t
                       title={rule.content}
                       className="tap-full py-2 pr-3 text-slate-800 max-md:max-w-[10rem] max-md:truncate md:max-w-[22rem] md:break-words"
                     >
+                      {rule.priority && (
+                        <span className="mr-1 whitespace-nowrap rounded bg-red-600 px-1.5 py-0.5 text-[11px] font-bold text-white">1순위</span>
+                      )}
                       {one}
                     </td>
                     <td className="whitespace-nowrap py-2 pr-3 text-slate-700">{label}</td>
@@ -325,11 +355,13 @@ export function TodoRulesPanel({ rules, today, canEdit }: { rules: TodoRule[]; t
 function TodoRuleForm({
   rule,
   today,
+  priorityReady,
   leaveRef,
   onClose,
 }: {
   rule: TodoRule | null;
   today: string;
+  priorityReady: boolean;
   leaveRef: MutableRefObject<() => Promise<boolean>>;
   onClose: () => void;
 }) {
@@ -341,8 +373,10 @@ function TodoRuleForm({
   const [draft, setDraft] = useState<Draft>(original);
   const [error, setError] = useState<string | null>(null);
   const paused = rule?.paused ?? false;
-  const input = inputOf(draft, paused);
-  const changed = rule ? JSON.stringify(input) !== JSON.stringify(inputOf(original, paused)) : normalizeTodoContent(draft.content) !== "";
+  const input = inputOf(draft, paused, priorityReady);
+  const changed = rule
+    ? JSON.stringify(input) !== JSON.stringify(inputOf(original, paused, priorityReady))
+    : normalizeTodoContent(draft.content) !== "";
   const problem = ruleProblem(input);
   // 미리보기 — 오늘(시작일이 뒤면 시작일)부터 반복 날 4개(내용을 쓰기 전에도, 일시 중지한 반복도 다시 시작하면 올 날로)
   const dateProblem = scheduleProblem(input);
@@ -499,6 +533,21 @@ function TodoRuleForm({
           </div>
         )}
       </fieldset>
+
+      {priorityReady && (
+        <label className="flex cursor-pointer items-center gap-1.5 text-xs text-slate-600">
+          <input
+            type="checkbox"
+            checked={draft.priority}
+            onChange={(e) => set("priority", e.target.checked)}
+            aria-label="반복 할 일 1순위"
+            className="h-4 w-4 accent-red-600"
+          />
+          <span>
+            <b className="font-semibold text-slate-800">1순위</b> — 이 반복으로 올라오는 할 일을 1순위로(빨간 줄, 맨 위)
+          </span>
+        </label>
+      )}
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-slate-500">
         <label className="flex items-center gap-1.5">

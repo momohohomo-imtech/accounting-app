@@ -14,8 +14,9 @@ import {
   todoContentProblem,
 } from "@/lib/todos";
 
-// 할 일 달력(111 SQL todos) 저장 — 추가·체크·수정(내용·날짜 옮기기)·삭제. 권한은 DB 규칙(관리자·직원만 쓰기) — 조회 전용 계정은
-// 넣기가 권한 오류, 고치기·지우기는 바뀐 줄 0 → 안내. 대시보드 "일정·확인 사항"의 남은 할 일 줄도 같이 새로 그림.
+// 할 일 달력(111 SQL todos) 저장 — 추가·체크·1순위·수정(내용·날짜 옮기기)·삭제. 권한은 DB 규칙(관리자·직원만 쓰기) — 조회 전용 계정은
+// 넣기가 권한 오류, 고치기·지우기는 바뀐 줄 0 → 안내. 대시보드 할 일 창도 같이 새로 그림. 1순위(113 SQL, 12/4)는 화면이 보낼 때만 저장 칸에
+// 넣음(113 실행 전 화면엔 1순위 체크칸이 없어서 안 보냄 — 넣으면 "칸 없음" 오류).
 
 const NO_PERMISSION = "42501";
 const NO_PERMISSION_MESSAGE = "할 일을 바꿀 권한이 없습니다(조회 전용 계정).";
@@ -42,8 +43,8 @@ async function nextSortOrderFor(supabase: Supabase, date: string): Promise<numbe
   return nextSortOrder((data ?? []).map((t: { sort_order: number }) => Number(t.sort_order)));
 }
 
-/** 추가 — 화면이 정한 새 id로(연결이 끊겨 다시 보내도 두 번 안 들어감, lib/idempotentSave.ts) */
-export async function addTodo(input: { id: string; todo_date: string; content: string }): Promise<{ error?: string }> {
+/** 추가 — 화면이 정한 새 id로(연결이 끊겨 다시 보내도 두 번 안 들어감, lib/idempotentSave.ts). priority: 1순위로 추가(체크했을 때만 보냄) */
+export async function addTodo(input: { id: string; todo_date: string; content: string; priority?: boolean }): Promise<{ error?: string }> {
   const ids = validNewIds([input?.id]);
   if (!ids) return { error: "잘못된 요청입니다. 화면을 새로 고쳐 주세요." };
   const todoDate = String(input.todo_date ?? "");
@@ -57,7 +58,9 @@ export async function addTodo(input: { id: string; todo_date: string; content: s
   const result = await insertOnce(
     ids,
     async () => {
-      const r = await supabase.from("todos").insert({ id: ids[0], todo_date: todoDate, content, sort_order: sortOrder });
+      const r = await supabase
+        .from("todos")
+        .insert({ id: ids[0], todo_date: todoDate, content, sort_order: sortOrder, ...(input.priority === true ? { priority: true } : {}) });
       insertCode = r.error?.code;
       return r;
     },
@@ -86,11 +89,32 @@ export async function setTodoDone(input: { id: string; done: boolean }): Promise
   return {};
 }
 
-/** 고치기 — 내용·날짜 중 보낸 것만(날짜만 보내면 다른 날로 옮기기, "오늘로" — 옮긴 날 맨 아래로) */
-export async function updateTodo(input: { id: string; content?: string; todo_date?: string }): Promise<{ error?: string }> {
+/**
+ * 1순위 켜기·끄기(12/4 사용자 요청 "체크박스로 걸고 끄고") — 줄의 "1순위" 체크칸이 바로 저장. 순서 칸은 그대로(1순위 무리 안에서도 원래 순서대로,
+ * 끄면 보통 할 일 사이 원래 자리로).
+ */
+export async function setTodoPriority(input: { id: string; priority: boolean }): Promise<{ error?: string }> {
   const id = String(input?.id ?? "");
   if (!isUuid(id)) return { error: "잘못된 할 일입니다." };
-  const patch: { content?: string; todo_date?: string; sort_order?: number; updated_at: string } = { updated_at: new Date().toISOString() };
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("todos")
+    .update({ priority: input.priority === true, updated_at: new Date().toISOString() })
+    .eq("id", id)
+    .select("id");
+  if (error) return { error: message(error) };
+  if (!data?.length) return { error: NOT_CHANGED };
+  refresh();
+  return {};
+}
+
+/** 고치기 — 내용·날짜·1순위 중 보낸 것만(날짜만 보내면 다른 날로 옮기기, "오늘로"·"날짜" 단추 — 옮긴 날 맨 아래로) */
+export async function updateTodo(input: { id: string; content?: string; todo_date?: string; priority?: boolean }): Promise<{ error?: string }> {
+  const id = String(input?.id ?? "");
+  if (!isUuid(id)) return { error: "잘못된 할 일입니다." };
+  const patch: { content?: string; todo_date?: string; priority?: boolean; sort_order?: number; updated_at: string } = {
+    updated_at: new Date().toISOString(),
+  };
   if (input.content !== undefined) {
     const content = normalizeTodoContent(String(input.content));
     const problem = todoContentProblem(content);
@@ -102,7 +126,8 @@ export async function updateTodo(input: { id: string; content?: string; todo_dat
     if (!isTodoDate(todoDate)) return { error: "날짜가 올바르지 않습니다." };
     patch.todo_date = todoDate;
   }
-  if (patch.content === undefined && patch.todo_date === undefined) return { error: "바꿀 내용이 없습니다." };
+  if (input.priority !== undefined) patch.priority = input.priority === true;
+  if (patch.content === undefined && patch.todo_date === undefined && patch.priority === undefined) return { error: "바꿀 내용이 없습니다." };
   const supabase = await createClient();
   if (patch.todo_date !== undefined) patch.sort_order = await nextSortOrderFor(supabase, patch.todo_date);
   const { data, error } = await supabase.from("todos").update(patch).eq("id", id).select("id");

@@ -21,7 +21,7 @@ import { fetchAllRows, fetchAllData } from "@/lib/supabaseFetchAll";
 import { nowKst, nowKstParts } from "@/lib/kstDate";
 import { loadTripProjectDocs } from "@/lib/tripLogDocs";
 import { getCurrentRole } from "@/lib/currentRole";
-import { loadTodoBoard, todoTableReady } from "@/lib/todoLoad";
+import { loadTodoBoard, todoPriorityReady, todoTableReady } from "@/lib/todoLoad";
 import { loadRulesAndGenerate } from "@/lib/todoRuleLoad";
 import { TodoBoard, TodoMonthNav } from "@/components/TodoBoard";
 
@@ -85,7 +85,8 @@ async function TodoSection({ year, month }: { year?: string; month?: string }) {
   const role = await getCurrentRole();
   const canEdit = role === "admin" || role === "staff";
   // 반복 할 일의 오늘까지 몫을 먼저 할 일로 만들고(관리자·직원) 할 일을 불러옴 — 방금 만든 오늘 몫이 바로 보이게
-  const ruleLoad = await loadRulesAndGenerate(supabase, { today, canEdit });
+  // 1순위 칸(113 SQL)이 있는지는 같이 확인(실행 전이면 1순위 체크칸을 숨김)
+  const [ruleLoad, priorityReady] = await Promise.all([loadRulesAndGenerate(supabase, { today, canEdit }), todoPriorityReady(supabase)]);
   const { todos, error } = await loadTodoBoard(supabase, { from: monthStart, to: monthEnd, today });
 
   return (
@@ -107,6 +108,7 @@ async function TodoSection({ year, month }: { year?: string; month?: string }) {
           canEdit={canEdit}
           rules={ruleLoad.rules}
           ruleError={ruleLoad.error}
+          priorityReady={priorityReady}
         />
       )}
     </div>

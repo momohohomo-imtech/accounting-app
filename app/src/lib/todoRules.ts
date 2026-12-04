@@ -20,13 +20,15 @@ export type TodoRule = {
   paused: boolean;
   generated_until: string | null;
   created_at: string;
+  /** 1순위(113 SQL, 12/4 — 그 반복으로 생기는 할 일이 1순위로). 실행 전엔 칸이 없어 undefined */
+  priority?: boolean;
 };
 
 /** 날짜 계산에 쓰는 칸(입력 중인 반복 미리보기도) */
 export type RuleShape = Pick<TodoRule, "repeat_kind" | "weekdays" | "month_day" | "nth" | "nth_weekday" | "start_date" | "end_date" | "paused">;
 
-export const TODO_RULE_SELECT =
-  "id, content, repeat_kind, weekdays, month_day, nth, nth_weekday, start_date, end_date, paused, generated_until, created_at";
+// 칸을 다 읽음 — 113 SQL(1순위 priority 칸) 실행 전에도 조회가 깨지지 않게(할 일 TODO_SELECT와 같게)
+export const TODO_RULE_SELECT = "*";
 
 /** 빠진 날을 나중에 만들 때 오늘부터 며칠 전까지(오늘 포함 31일) */
 export const CATCH_UP_DAYS = 31;
@@ -201,6 +203,8 @@ export type TodoRuleInput = {
   start_date: string;
   end_date: string | null;
   paused?: boolean;
+  /** 1순위(113 SQL) — 화면에 1순위 체크칸이 있을 때만 보냄(없으면 저장 칸에 안 넣음) */
+  priority?: boolean;
 };
 
 /** 저장할 값으로 다듬기 — 고른 반복 방식에 맞는 칸만 남김(나머지는 비움), 요일은 겹치지 않게 */
@@ -217,6 +221,7 @@ export function normalizeRuleInput(input: TodoRuleInput): TodoRuleInput {
     start_date: String(input.start_date ?? ""),
     end_date: input.end_date ? String(input.end_date) : null,
     paused: Boolean(input.paused),
+    ...(input.priority === undefined ? {} : { priority: input.priority === true }),
   };
 }
 

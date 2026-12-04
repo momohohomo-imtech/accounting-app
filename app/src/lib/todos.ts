@@ -14,7 +14,17 @@ export type Todo = {
   created_at: string;
   /** 반복 할 일에서 생겼으면 그 반복(112 SQL — 실행 전엔 칸이 없어 undefined) */
   rule_id?: string | null;
+  /** 1순위(113 SQL — 실행 전엔 칸이 없어 undefined = 1순위 아님) */
+  priority?: boolean;
 };
+
+/**
+ * 안 끝낸 1순위 할 일인지(12/4 사용자 요청 "1순위는 빨간색 배경에 흰 굵은 글씨며 항상 최상위에 정렬", 사용자 결정 "추천대로" — 끝낸 1순위는
+ * 다른 끝낸 일처럼 회색으로 맨 아래, 체크를 풀면 다시 빨갛게 맨 위). 빨간 줄·맨 위 정렬은 이것으로만.
+ */
+export function isTopPriority(todo: Pick<Todo, "priority" | "done">): boolean {
+  return todo.priority === true && !todo.done;
+}
 
 // 칸을 다 읽음 — 112 SQL(반복 할 일 rule_id 칸) 실행 전에도 조회가 깨지지 않게
 export const TODO_SELECT = "*";
@@ -100,6 +110,23 @@ export function moveInOrder(ids: readonly string[], id: string, delta: -1 | 1): 
   return next;
 }
 
+/**
+ * 1순위를 지키며 순서 바꾸기 — 그날 안 끝낸 할 일(보이는 순서: 1순위 → 보통)에서 하나를 같은 무리(1순위끼리·보통끼리) 안에서 한 칸. 무리의
+ * 끝이면 null(보통 할 일은 1순위 위로 못 올라감 — 1순위는 늘 맨 위). 돌려주는 건 그날 안 끝낸 일 전체의 새 순서(저장할 순서 — orderValues).
+ */
+export function moveWithinPriority(list: readonly Pick<Todo, "id" | "priority">[], id: string, delta: -1 | 1): string[] | null {
+  const target = list.find((t) => t.id === id);
+  if (!target) return null;
+  const top = list.filter((t) => t.priority === true).map((t) => t.id);
+  const rest = list.filter((t) => t.priority !== true).map((t) => t.id);
+  if (target.priority === true) {
+    const moved = moveInOrder(top, id, delta);
+    return moved ? [...moved, ...rest] : null;
+  }
+  const moved = moveInOrder(rest, id, delta);
+  return moved ? [...top, ...moved] : null;
+}
+
 /** 바꾼 순서를 순서 칸 값으로 — 맨 위부터 1, 2, 3 … */
 export function orderValues(ids: readonly string[]): Map<string, number> {
   return new Map(ids.map((id, i) => [id, i + 1]));
@@ -142,9 +169,9 @@ export function dayProgress(todos: Pick<Todo, "done">[]): { done: number; total:
   return { done: todos.filter((t) => t.done).length, total: todos.length };
 }
 
-/** 달력 칸에 보일 줄 — 안 끝낸 일 먼저(그 안에서는 등록 순서), max줄까지 + 못 보인 수 */
+/** 달력 칸에 보일 줄 — 안 끝낸 1순위 → 안 끝낸 일 → 끝낸 일(그 안에서는 받은 순서), max줄까지 + 못 보인 수 */
 export function calendarCellLines(todos: Todo[], max: number): { shown: Todo[]; more: number } {
-  const ordered = [...todos.filter((t) => !t.done), ...todos.filter((t) => t.done)];
+  const ordered = [...todos.filter(isTopPriority), ...todos.filter((t) => !t.done && !isTopPriority(t)), ...todos.filter((t) => t.done)];
   const shown = ordered.slice(0, Math.max(0, max));
   return { shown, more: ordered.length - shown.length };
 }
@@ -166,12 +193,12 @@ export function shortTodoDate(date: string, today: string): string {
 }
 
 /**
- * 끝낸 일은 아래로(11/30 사용자 요청 "작업이 끝나 체크를 하면 하단으로 정렬") — 안 끝낸 일(순서대로) 다음 끝낸 일(순서대로). 체크하면 바로
- * 아래로 내려가고, 체크를 끄면 안 끝낸 일 사이 원래 자리로. 할 일 탭 날짜 목록.
+ * 그날 목록 순서(할 일 탭 날짜 목록) — 안 끝낸 1순위(12/4 "항상 최상위") → 안 끝낸 일 → 끝낸 일(11/30 사용자 요청 "작업이 끝나 체크를 하면
+ * 하단으로 정렬" — 끝낸 1순위도 여기), 무리마다 순서대로(compareTodo). 체크하면 바로 아래로 내려가고, 체크를 끄면 원래 무리의 원래 자리로.
  */
-export function doneLast<T extends Pick<Todo, "id" | "todo_date" | "sort_order" | "created_at" | "done">>(todos: T[]): T[] {
+export function todoListOrder<T extends Pick<Todo, "id" | "todo_date" | "sort_order" | "created_at" | "done" | "priority">>(todos: T[]): T[] {
   const sorted = [...todos].sort(compareTodo);
-  return [...sorted.filter((t) => !t.done), ...sorted.filter((t) => t.done)];
+  return [...sorted.filter(isTopPriority), ...sorted.filter((t) => !t.done && !isTopPriority(t)), ...sorted.filter((t) => t.done)];
 }
 
 /**
@@ -187,8 +214,9 @@ export function withKept(todos: Todo[], keep: ReadonlyMap<string, Todo>): Todo[]
 export type DueTodoLine = { todo: Todo; late: boolean };
 
 /**
- * 오늘까지 할 일 줄(대시보드 할 일 창·할 일 탭 "지난 날 안 끝낸 일" 칸) — 안 끝낸 일 먼저: 오늘(등록 순서) → 지난 날(오래된 날짜 먼저),
- * 그 아래 이 화면에서 방금 체크한 일(keep — 같은 순서, 회색으로 남겨 다시 눌러 되돌리게). 처음부터 끝낸 일·내일 이후 할 일은 안 넣음.
+ * 오늘까지 할 일 줄(대시보드 할 일 창·할 일 탭 "지난 날 안 끝낸 일" 칸) — 안 끝낸 1순위(오늘 → 지난 날, 12/4 "항상 최상위") → 안 끝낸 일(오늘 →
+ * 지난 날 — 지난 날은 오래된 날짜 먼저, 같은 날 안은 등록 순서), 그 아래 이 화면에서 방금 체크한 일(keep — 같은 순서, 회색으로 남겨 다시 눌러
+ * 되돌리게). 처음부터 끝낸 일·내일 이후 할 일은 안 넣음.
  */
 export function dueTodoLines(todos: Todo[], today: string, keep: ReadonlyMap<string, Todo>): DueTodoLine[] {
   const due = withKept(todos, keep).filter((t) => t.todo_date <= today && (!t.done || keep.has(t.id)));
@@ -196,7 +224,12 @@ export function dueTodoLines(todos: Todo[], today: string, keep: ReadonlyMap<str
     ...list.filter((t) => t.todo_date === today).sort(compareTodo),
     ...list.filter((t) => t.todo_date < today).sort(compareTodo),
   ];
-  return [...ordered(due.filter((t) => !t.done)), ...ordered(due.filter((t) => t.done))].map((todo) => ({
+  const left = due.filter((t) => !t.done);
+  return [
+    ...ordered(left.filter(isTopPriority)),
+    ...ordered(left.filter((t) => !isTopPriority(t))),
+    ...ordered(due.filter((t) => t.done)),
+  ].map((todo) => ({
     todo,
     late: todo.todo_date < today,
   }));

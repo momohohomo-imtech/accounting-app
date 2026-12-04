@@ -228,7 +228,7 @@
   대조(`hometaxReconcile`), 프로젝트 번호 순서(`projectCode`), 프로젝트 목록 상태 체크 저장(`projectStatusFilter`), 팝업 ESC 순서(`escapeStack`), 팝업 닫기 기록(`popupNavigation`), 메모 저장 확인(`unsavedChanges` — 떠나는 링크 판단·뒤로가기 되돌리기), 메모 한 장 엑셀(`memoExport`), 공사 작업 순서
   일정·예상(`workSequence`)·모아 보기(`workSequenceOverview`)·연도·현장 필터(`workSequenceFilter`), 고정지출 달 평균(`fixedExpense`), 고정지출 자동 등록 결제일·이번 달 상태·은행 겹침(`recurringExpense`), 자동 백업 실행 기록(`autoBackupStatus`), 저장 호출 실패 안내·자동으로 다시 보내기(`actionError`), 연결 끊김에 두 번 저장 막기(`idempotentSave`), 엑셀 장 이름 다듬기(`sheetName` — 거래처 이름에 "/" 등이 있으면 엑셀 받기가 아무 말 없이 안 됐음, `xlsxExport`가 모든 장에), 매입매출 위 반기 세금계산서(`taxInvoiceSummary`), 거래처별 이전 품목(`clientItemHistory`), 세무사 열람(`taxReview`), 사업 첫해(`businessYear`), 중간 업체 수수료(`intermediaryFee`), 공구명세서 이름 [ ] 메모(`toolNameNote`), 같은 날 순서·한 번에 넣는 줄의 등록 시각·넣은 순서 id(`entryOrder`), 매입매출 등록 여러 날짜(`multiDate`), 등록 품목 줄마다 프로젝트·카테고리·결제수단(`transactionLines`), 목록 기본 순서(`listOrder`),
   매입매출장 글자 검색(`ledgerSearch`), SQL 실행 상태(`sqlStatus`), 파일 저장 공간(`storageUsage`), 메모장 구분(`memoCategories`), 거래 일괄
-  변경 나눠 바꾸기(`bulkUpdate`)·일괄 변경 칸(`transactionBulkEdit`), 챙길 거래 창(`transactionWatch`)·수정 팝업 주소(`ledgerLinks`), 은행 → 장부 올리기·등록 취소 판단(`bankLedger`), 크론 비밀값 비교(`cronAuth`), 로그인 안내 문구(`loginError`), 일용직 사용내역서 소계 묶음·N일째(`dailyWorkerStatement`), 일용직 사용내역 고르기·사용내역 비교(`dailyWorkerCompare`), 할 일 달력 날짜·순서·순서 바꾸기·지난 일·대시보드 할 일 창(`todos`), 반복 할 일 날짜·만들 몫·예정·고친 뒤·해 넘김(`todoRules`)·한 번에 만들기·그날 맨 아래·112 전(`todoRuleLoad`), 한국 날짜·1월 1일 새벽(`kstDate`)의 검사가
+  변경 나눠 바꾸기(`bulkUpdate`)·일괄 변경 칸(`transactionBulkEdit`), 챙길 거래 창(`transactionWatch`)·수정 팝업 주소(`ledgerLinks`), 은행 → 장부 올리기·등록 취소 판단(`bankLedger`), 크론 비밀값 비교(`cronAuth`), 로그인 안내 문구(`loginError`), 일용직 사용내역서 소계 묶음·N일째(`dailyWorkerStatement`), 일용직 사용내역 고르기·사용내역 비교(`dailyWorkerCompare`), 할 일 달력 날짜·순서·순서 바꾸기·지난 일·대시보드 할 일 창·1순위 정렬·113 전(`todos`), 반복 할 일 날짜·만들 몫·예정·고친 뒤·해 넘김·1순위 입력(`todoRules`)·한 번에 만들기·그날 맨 아래·112 전·1순위 반복(`todoRuleLoad`), 한국 날짜·1월 1일 새벽(`kstDate`)의 검사가
   `app/src/lib/__tests__/`에 있음. 별도 라이브러리 없이
   Node 내장 `node:test`로 .ts를 바로 실행(`app/scripts/test-hooks.mjs`가 `@/` 경로 연결).
   계산 함수를 새로 만들거나 화면 안에 있던 계산을 `lib/`로 옮기면 검사도 같이 추가할 것.
@@ -668,6 +668,18 @@
   만들지도 않음 — DB 규칙도 같음). 저장 `lib/actions/todoRules.ts`(추가는 화면이 정한 id + `insertOnce` + retry, 저장하면 오늘 몫 바로 만듦). 백업은
   `todo_rules`도 담고, 담을 때 백업에 없는 반복을 가리키는 할 일은 🔁만 뺌(`detachDanglingRuleIds` — 읽는 사이 반복을 지우거나 만들면 그 백업 복원이
   통째로 실패해서). 112 실행 전엔 반복 칸·예정·🔁 없음(`rules` null).
+- **할 일 1순위·날짜 단추**(12/4 사용자 요청 "할일 수정시 날짜 선택 변경" + "1순위 할일을 체크박스로 걸고 끄고, 빨간색 배경에 흰 BOLD 글씨, 항상
+  최상위", 사용자 결정 "추천대로", 113 SQL `todos.priority`·`todo_rules.priority` — 새 칸만, 기존 할 일·반복은 1순위 아님으로 시작):
+  - 날짜: 할 일 탭·대시보드 할 일 창 줄마다 "날짜" 단추(`TodoDateButton` — 달력 창, ◀ ▶·오늘·내일, 날짜를 누르면 그날로 = `updateTodo` 날짜만이라
+    그날 맨 아래, ESC·바깥·취소로 닫힘). 수정 칸의 날짜 칸은 그대로. 대시보드는 안 끝낸 줄만.
+  - 1순위: 줄마다 "1순위" 체크칸(`PriorityCheck` — 바로 저장 `setTodoPriority`, 실패하면 되돌림 — `useTodoDoneToggle`의 `togglePriority`), 새 할 일 칸
+    "1순위로 추가", 수정 칸, 반복 할 일 입력칸(그 반복으로 생기는 할 일이 1순위 — `generateDueTodos`가 반복 값을 옮김, 한 번에 넣는 줄은 칸을 똑같이,
+    표에 빨간 "1순위"). 안 끝낸 1순위(`isTopPriority`)만 줄 전체 빨강·흰 굵은 글씨(`todoRowStyles`의 `rowPriorityClass` — 마우스를 올려도 빨강, 줄 안
+    단추·날짜 글씨도 흰색 `rowPriorityButtonClass`)·목록 맨 위: 그날 목록 `todoListOrder`(1순위 → 보통 → 끝낸 일), 지난 일·대시보드 `dueTodoLines`
+    (1순위 오늘 → 지난 날 → 보통 오늘 → 지난 날 — 대시보드 5줄도 1순위부터), 달력 칸 `calendarCellLines`(PC 빨간 줄, 휴대폰 빨간 점 ●). 끝낸 1순위는
+    다른 끝낸 일처럼 회색 맨 아래(사용자 결정), ▲▼는 1순위끼리·보통끼리(`moveWithinPriority` — 무리 끝이면 막힘, 저장은 그날 안 끝낸 일 전체 순서).
+    켜고 끄기는 순서 칸을 안 바꿔서 무리 안 원래 순서 자리로. 관리자·직원만(조회 전용은 빨간 줄만). 113 실행 전엔 체크칸 없이 예전처럼
+    (`todoPriorityReady` — 칸을 한 줄 읽어 봄. 저장에도 1순위 칸을 안 넣음 — 넣으면 "칸 없음" 오류, 반복 조회는 `TODO_RULE_SELECT = "*"`).
 - **앱에서 본 실제 데이터(거래처·금액·작업일지 내용·직원 정보 등)는 외부로 내보내지 말 것**(사용자 요청: 외부 반출 절대
   불가). 커밋 메시지·코드 주석·PR 설명·`HANDOFF.md`·외부 서비스에 실제 값을 적지 말고, 점검·테스트·예시는 가짜 데이터로.
 

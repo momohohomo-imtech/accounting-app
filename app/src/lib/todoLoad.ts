@@ -12,6 +12,23 @@ export async function todoTableReady(supabase: SupabaseClient): Promise<boolean>
   return !error || !MISSING_TABLE.has(error.code ?? "");
 }
 
+type ProbeClient = {
+  from: (table: string) => { select: (columns: string) => { limit: (n: number) => PromiseLike<{ error: unknown }> } };
+};
+
+/**
+ * 113 SQL을 실행했는지(할 일 "1순위" 칸이 있는지 — 12/4) — 칸을 한 줄 읽어 봄(오류면 아직 없음으로 보고 1순위 체크칸을 숨기고 저장에 안 넣음).
+ * 할 일은 "*"로 읽어서 실행 전에도 목록은 그대로 보임(priority가 없으면 1순위 아님).
+ */
+export async function todoPriorityReady(supabase: ProbeClient): Promise<boolean> {
+  try {
+    const { error } = await supabase.from("todos").select("priority").limit(1);
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * 고른 기간(from~to) 전부 + 오늘(다른 달을 보고 있어도 맨 위는 오늘) + 지난 날 안 끝낸 일(기간과 상관없이). "할 일" 탭은 그 달, 대시보드
  * 할 일 창은 오늘 하루(from = to = 오늘). 계속 쌓이는 표라 끝까지(fetchAllRows), 날짜 → 순서 → 등록 시각 → id 순.

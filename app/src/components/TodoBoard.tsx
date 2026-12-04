@@ -5,22 +5,23 @@ import Link from "next/link";
 import { buildMonthGrid, WEEKDAY_LABELS } from "@/lib/calendar";
 import { cx } from "@/lib/cx";
 import { createNewIdKeeper } from "@/lib/idempotentSave";
-import { addTodo, deleteTodo, reorderTodos, setTodoDone, updateTodo } from "@/lib/actions/todos";
+import { addTodo, deleteTodo, reorderTodos, setTodoDone, setTodoPriority, updateTodo } from "@/lib/actions/todos";
 import {
   calendarCellLines,
   dayProgress,
   daysBetween,
   deleteTodoMessage,
-  doneLast,
   dueTodoLines,
   isTodoDate,
-  moveInOrder,
+  isTopPriority,
+  moveWithinPriority,
   normalizeTodoContent,
   relativeDayName,
   shiftMonth,
   todoContentProblem,
   todoDateLabel,
   todoOneLine,
+  todoListOrder,
   todosByDate,
   todoTabHref,
   withOrder,
@@ -34,7 +35,18 @@ import { useGlobalPending } from "@/components/GlobalPendingProvider";
 import { useConfirm } from "@/components/ConfirmProvider";
 import { useUnsavedGuard } from "@/components/UnsavedChangesProvider";
 import { TodoRulesPanel } from "@/components/TodoRulesPanel";
-import { rowButtonClass, rowDeleteButtonClass, rowHoverClass, rowMoveButtonClass, rowTodayButtonClass } from "@/components/todoRowStyles";
+import { TodoDateButton } from "@/components/TodoDateButton";
+import {
+  priorityTextClass,
+  rowButtonClass,
+  rowDeleteButtonClass,
+  rowHoverClass,
+  rowMoveButtonClass,
+  rowPriorityButtonClass,
+  rowPriorityClass,
+  rowPriorityMoveButtonClass,
+  rowTodayButtonClass,
+} from "@/components/todoRowStyles";
 
 // 할 일 달력(작업일지 "할 일" 탭, 111 SQL todos — 11/29 사용자 요청 "작업일지처럼 달력에 TODO 달력, 체크박스로 진행한 일 체크, 달력
 // 위에는 오늘 할 일이 기본, 날짜를 고르면 그날 내용을 자세히 보거나 수정"). 맨 위 칸 = 고른 날(처음엔 오늘)의 할 일 — 체크·추가·
@@ -42,6 +54,9 @@ import { rowButtonClass, rowDeleteButtonClass, rowHoverClass, rowMoveButtonClass
 // 휴대폰은 달력이 좁아서 칸에 "끝낸 수/전체"만(누르면 맨 위 칸에 그날 내용). 모든 계정이 같이 보고, 관리자·직원만 고침(조회 전용은
 // 보기만). 계산은 lib/todos.ts. 반복 할 일(112 SQL, 11/30)은 달력 아래 칸 — 그날이 되면 보통 할 일로 올라오고(🔁), 앞으로 올 날은 달력·고른
 // 날 칸에 "예정"(흐린 점선, 체크 없음 — lib/todoRules.ts의 upcomingPreviews). 112 실행 전이면 rules가 null(반복 칸·예정 없음).
+// 1순위(113 SQL, 12/4 사용자 요청 "1순위 할 일을 체크박스로 걸고 끄고, 빨간색 배경에 흰 굵은 글씨, 항상 최상위") — 줄마다 "1순위" 체크칸(바로 저장),
+// 안 끝낸 1순위는 줄 전체 빨강·맨 위(▲▼는 1순위끼리·보통끼리), 끝낸 1순위는 다른 끝낸 일처럼 회색 맨 아래, 달력 칸도 1순위 먼저. 113 실행 전이면
+// priorityReady가 false(체크칸 없음). 줄마다 "날짜" 단추(12/4 — 달력에서 고르면 그날로, TodoDateButton).
 
 const OVERDUE_VISIBLE = 5;
 const CELL_LINES = 3;
@@ -85,22 +100,30 @@ export function TodoMonthNav({ year, month, today }: { year: number; month: numb
 }
 
 /**
- * 체크(끝냄) 바로 저장 — 누르면 바로 보이고(저장이 실패하면 되돌리고 안내), 서버에서 새 목록이 오면 그 값으로. 할 일 탭·대시보드 할 일
+ * 체크(끝냄)·1순위 바로 저장 — 누르면 바로 보이고(저장이 실패하면 되돌리고 안내), 서버에서 새 목록이 오면 그 값으로. 할 일 탭·대시보드 할 일
  * 창이 같이 씀. kept = 이 화면에서 끝냄으로 체크한 일(체크할 때 모습 + 지금 누른 값) — 끝낸 지난 일은 새로 불러온 목록에서 빠져도 맨 아래에
  * 회색으로 남겨 다시 눌러 되돌리게(lib/todos.ts의 dueTodoLines). 화면을 새로 열면 비워짐.
  */
 export function useTodoDoneToggle(todos: Todo[], onError: (message: string | null) => void) {
   const pending = useGlobalPending();
   const [doneOverride, setDoneOverride] = useState<Record<string, boolean>>({});
+  // 1순위(113 SQL, 12/4) 켜기·끄기도 바로 보이게 — 누르면 바로 맨 위로(끄면 원래 자리로)
+  const [priorityOverride, setPriorityOverride] = useState<Record<string, boolean>>({});
   const [prevTodos, setPrevTodos] = useState(todos);
   if (prevTodos !== todos) {
     setPrevTodos(todos);
     setDoneOverride({});
+    setPriorityOverride({});
   }
   const [keep, setKeep] = useState<ReadonlyMap<string, Todo>>(() => new Map());
   const doneOf = useCallback((t: Todo) => (t.id in doneOverride ? doneOverride[t.id] : t.done), [doneOverride]);
-  const effective = useMemo(() => todos.map((t) => (t.id in doneOverride ? { ...t, done: doneOverride[t.id] } : t)), [todos, doneOverride]);
-  const kept = useMemo(() => new Map([...keep].map(([id, t]) => [id, { ...t, done: doneOf(t) }])), [keep, doneOf]);
+  const priorityOf = useCallback((t: Todo) => (t.id in priorityOverride ? priorityOverride[t.id] : t.priority === true), [priorityOverride]);
+  const apply = useCallback(
+    (t: Todo) => (t.id in doneOverride || t.id in priorityOverride ? { ...t, done: doneOf(t), priority: priorityOf(t) } : t),
+    [doneOverride, priorityOverride, doneOf, priorityOf]
+  );
+  const effective = useMemo(() => todos.map(apply), [todos, apply]);
+  const kept = useMemo(() => new Map([...keep].map(([id, t]) => [id, { ...apply(t), done: doneOf(t) }])), [keep, apply, doneOf]);
 
   async function toggle(todo: Todo) {
     const next = !doneOf(todo);
@@ -118,7 +141,22 @@ export function useTodoDoneToggle(todos: Todo[], onError: (message: string | nul
     }
   }
 
-  return { effective, toggle, kept };
+  async function togglePriority(todo: Todo) {
+    const next = !priorityOf(todo);
+    setPriorityOverride((o) => ({ ...o, [todo.id]: next }));
+    onError(null);
+    const result = await pending.run(() => setTodoPriority({ id: todo.id, priority: next }));
+    if (result?.error) {
+      setPriorityOverride((o) => {
+        const rest = { ...o };
+        delete rest[todo.id];
+        return rest;
+      });
+      onError(result.error);
+    }
+  }
+
+  return { effective, toggle, togglePriority, kept };
 }
 
 export function TodoBoard({
@@ -129,12 +167,15 @@ export function TodoBoard({
   canEdit,
   rules = null,
   ruleError = null,
+  priorityReady = false,
 }: {
   year: number;
   month: number;
   today: string;
   todos: Todo[];
   canEdit: boolean;
+  /** 113 SQL(1순위 칸)을 실행했는지 — false면 1순위 체크칸을 안 보임 */
+  priorityReady?: boolean;
   /** 반복 할 일(112 SQL) — null이면 반복 칸·예정 없음(실행 전·못 불러옴) */
   rules?: TodoRule[] | null;
   /** 반복을 못 불러왔거나 오늘 몫을 못 만들었을 때 안내 */
@@ -146,7 +187,7 @@ export function TodoBoard({
   const panelRef = useRef<HTMLElement>(null);
   const pending = useGlobalPending();
   // 체크는 바로 보이게(저장이 실패하면 되돌림) — 서버에서 새 목록이 오면 그 값으로
-  const { effective: checked, toggle, kept } = useTodoDoneToggle(todos, setError);
+  const { effective: checked, toggle, togglePriority, kept } = useTodoDoneToggle(todos, setError);
   // 순서 바꾸기(12/2 사용자 요청 — 그날 목록 ▲▼)도 바로 보이게: 바꾼 순서를 입혀 두고 서버에서 새 목록이 오면 그 값으로(저장이 실패하면 되돌림)
   const [order, setOrder] = useState<{ date: string; ids: string[] } | null>(null);
   const [orderBase, setOrderBase] = useState(todos);
@@ -172,8 +213,8 @@ export function TodoBoard({
   }, [rules, weeks, today, effective]);
 
   const isToday = selected === today;
-  // 그날 할 일 — 끝낸 일은 아래로(체크하면 바로 내려가고 끄면 원래 자리로)
-  const dayTodos = useMemo(() => doneLast(byDate.get(selected) ?? []), [byDate, selected]);
+  // 그날 할 일 — 안 끝낸 1순위가 맨 위, 끝낸 일은 아래로(체크하면 바로 내려가고 끄면 원래 자리로)
+  const dayTodos = useMemo(() => todoListOrder(byDate.get(selected) ?? []), [byDate, selected]);
   const dayPreviews = previewMap.get(selected) ?? [];
   const progress = dayProgress(dayTodos);
   const relative = relativeDayName(selected, today);
@@ -190,11 +231,11 @@ export function TodoBoard({
     if (panel && panel.getBoundingClientRect().top < 0) panel.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
-  const rowProps = { today, canEdit, onToggle: toggle, onError: setError };
-  // 그날 안 끝낸 일만 순서를 바꿈(끝낸 일은 늘 맨 아래), 2건 이상일 때
-  const movableIds = dayTodos.filter((t) => !t.done).map((t) => t.id);
+  const rowProps = { today, canEdit, priorityReady, onToggle: toggle, onTogglePriority: togglePriority, onError: setError };
+  // 그날 안 끝낸 일만 순서를 바꿈(끝낸 일은 늘 맨 아래) — 1순위끼리·보통 할 일끼리(1순위는 늘 맨 위), 같은 무리가 2건 이상일 때
+  const movable = dayTodos.filter((t) => !t.done);
   async function move(todo: Todo, delta: -1 | 1) {
-    const ids = moveInOrder(movableIds, todo.id, delta);
+    const ids = moveWithinPriority(movable, todo.id, delta);
     if (!ids) return;
     setError(null);
     focusMove.current = `${todo.id}:${delta < 0 ? "up" : "down"}`;
@@ -205,10 +246,12 @@ export function TodoBoard({
       setError(result.error);
     }
   }
-  const moveOf = (todo: Todo, index: number) =>
-    canEdit && !todo.done && movableIds.length > 1
-      ? { up: index > 0 ? () => void move(todo, -1) : null, down: index < movableIds.length - 1 ? () => void move(todo, 1) : null }
-      : undefined;
+  const moveOf = (todo: Todo) => {
+    if (!canEdit || todo.done) return undefined;
+    const up = moveWithinPriority(movable, todo.id, -1);
+    const down = moveWithinPriority(movable, todo.id, 1);
+    return up || down ? { up: up ? () => void move(todo, -1) : null, down: down ? () => void move(todo, 1) : null } : undefined;
+  };
   useEffect(() => {
     const key = focusMove.current;
     if (!key) return;
@@ -255,8 +298,8 @@ export function TodoBoard({
           )
         ) : (
           <ul className="mt-2 divide-y divide-slate-100">
-            {dayTodos.map((t, i) => (
-              <TodoRow key={t.id} todo={t} move={moveOf(t, i)} {...rowProps} />
+            {dayTodos.map((t) => (
+              <TodoRow key={t.id} todo={t} move={moveOf(t)} {...rowProps} />
             ))}
           </ul>
         )}
@@ -288,7 +331,7 @@ export function TodoBoard({
         )}
         {ruleError && <p className="mt-2 text-xs text-red-600">{ruleError}</p>}
 
-        {canEdit && <TodoAddBox date={selected} today={today} />}
+        {canEdit && <TodoAddBox date={selected} today={today} priorityReady={priorityReady} />}
 
         {isToday && overdueLines.length > 0 && (
           <div className="mt-4 border-t border-slate-100 pt-3">
@@ -344,6 +387,7 @@ export function TodoBoard({
               const isSelected = cell.dateKey === selected;
               const isCellToday = cell.dateKey === today;
               const overdueLeft = p.total > p.done && cell.dateKey < today;
+              const topCount = list.filter(isTopPriority).length;
               return (
                 <button
                   key={cell.dateKey}
@@ -352,7 +396,7 @@ export function TodoBoard({
                   aria-pressed={isSelected}
                   aria-label={`${todoDateLabel(cell.dateKey, today)}${isCellToday ? "(오늘)" : ""} 할 일 ${p.total}건${
                     p.total ? `, ${p.done}건 완료` : ""
-                  }${cellPreviews.length ? `, 반복 예정 ${cellPreviews.length}건` : ""}`}
+                  }${topCount ? `, 1순위 ${topCount}건` : ""}${cellPreviews.length ? `, 반복 예정 ${cellPreviews.length}건` : ""}`}
                   className={cx(base, "hover:bg-slate-50", isSelected && "bg-brand-soft/40 ring-2 ring-inset ring-brand")}
                 >
                   <span className="flex flex-wrap items-center justify-between gap-0.5">
@@ -379,7 +423,12 @@ export function TodoBoard({
                         {p.done}/{p.total}
                       </span>
                     )}
-                    {/* 휴대폰은 내용 줄이 없어서 반복 예정이 있는 날만 작은 표시 */}
+                    {/* 휴대폰은 내용 줄이 없어서 안 끝낸 1순위가 있는 날은 빨간 점, 반복 예정이 있는 날은 작은 표시 */}
+                    {topCount > 0 && (
+                      <span aria-hidden title="1순위" className="text-[10px] leading-4 text-red-600 md:hidden">
+                        ●
+                      </span>
+                    )}
                     {cellPreviews.length > 0 && <span aria-hidden className="text-[10px] leading-4 text-slate-400 md:hidden">🔁</span>}
                   </span>
                   {/* 휴대폰은 칸이 좁아 내용 줄은 숨김(누르면 맨 위 칸에 그날 내용) */}
@@ -390,7 +439,7 @@ export function TodoBoard({
                         title={t.content}
                         className={cx(
                           "truncate rounded px-1 py-0.5 text-xs leading-tight",
-                          t.done ? "text-slate-400 line-through" : "bg-amber-50 text-slate-800"
+                          t.done ? "text-slate-400 line-through" : isTopPriority(t) ? "bg-red-600 font-bold text-white" : "bg-amber-50 text-slate-800"
                         )}
                       >
                         {t.rule_id && "🔁 "}
@@ -417,11 +466,18 @@ export function TodoBoard({
       <p className="text-xs text-slate-400">
         날짜를 누르면 위 칸에 그날 할 일이 보입니다 · 칸의 숫자는 끝낸 수/전체
         {rules && " · 점선 🔁는 반복 예정"}
+        {priorityReady && (
+          <>
+            {" · "}
+            <span className="hidden md:inline">빨간 줄은 1순위</span>
+            <span className="md:hidden">빨간 점(●)은 1순위가 있는 날</span>
+          </>
+        )}
         {/* 휴대폰 자판엔 Ctrl이 없어서 PC에서만 */}
         {canEdit && <span className="hidden md:inline"> · 내용 칸에서 엔터는 줄바꿈, Ctrl+엔터는 바로 저장</span>}
       </p>
 
-      {rules && <TodoRulesPanel rules={rules} today={today} canEdit={canEdit} />}
+      {rules && <TodoRulesPanel rules={rules} today={today} canEdit={canEdit} priorityReady={priorityReady} />}
     </div>
   );
 }
@@ -430,18 +486,23 @@ function TodoRow({
   todo,
   today,
   canEdit,
+  priorityReady,
   showDate = false,
   move,
   onToggle,
+  onTogglePriority,
   onError,
 }: {
   todo: Todo;
   today: string;
   canEdit: boolean;
+  /** 113 SQL(1순위 칸)을 실행했는지 — false면 1순위 체크칸 없음 */
+  priorityReady: boolean;
   showDate?: boolean;
-  /** 순서 ▲▼(그날 목록의 안 끝낸 일 — 맨 위·맨 아래면 그쪽은 null) */
+  /** 순서 ▲▼(그날 목록의 안 끝낸 일 — 같은 무리(1순위끼리·보통끼리)의 맨 위·맨 아래면 그쪽은 null) */
   move?: { up: (() => void) | null; down: (() => void) | null };
   onToggle: (todo: Todo) => void;
+  onTogglePriority: (todo: Todo) => void;
   onError: (message: string | null) => void;
 }) {
   const pending = useGlobalPending();
@@ -450,15 +511,18 @@ function TodoRow({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(todo.content);
   const [draftDate, setDraftDate] = useState(todo.todo_date);
+  const [draftPriority, setDraftPriority] = useState(todo.priority === true);
   const [rowError, setRowError] = useState<string | null>(null);
   const label = todoOneLine(todo.content);
   const dateLabel = todoDateLabel(todo.todo_date, today);
-  const changed = normalizeTodoContent(draft) !== todo.content || draftDate !== todo.todo_date;
+  const priorityChanged = priorityReady && draftPriority !== (todo.priority === true);
+  const changed = normalizeTodoContent(draft) !== todo.content || draftDate !== todo.todo_date || priorityChanged;
 
   function closeEdit() {
     setEditing(false);
     setDraft(todo.content);
     setDraftDate(todo.todo_date);
+    setDraftPriority(todo.priority === true);
     setRowError(null);
   }
 
@@ -474,7 +538,7 @@ function TodoRow({
       setRowError("날짜를 골라 주세요.");
       return false;
     }
-    if (content === todo.content && draftDate === todo.todo_date) {
+    if (content === todo.content && draftDate === todo.todo_date && !priorityChanged) {
       closeEdit();
       return true;
     }
@@ -483,6 +547,7 @@ function TodoRow({
         id: todo.id,
         ...(content !== todo.content ? { content } : {}),
         ...(draftDate !== todo.todo_date ? { todo_date: draftDate } : {}),
+        ...(priorityChanged ? { priority: draftPriority } : {}),
       })
     );
     if (result?.error) {
@@ -496,7 +561,7 @@ function TodoRow({
 
   const leave = useUnsavedGuard({
     dirty: canEdit && editing && changed,
-    value: `${draftDate}\n${draft}`,
+    value: `${draftDate}\n${draftPriority ? "1순위" : ""}\n${draft}`,
     label: `할 일 수정(${dateLabel} · ${label})`,
     save,
     discard: closeEdit,
@@ -549,6 +614,18 @@ function TodoRow({
               className={cx(inlineFieldClass, "py-1.5")}
             />
           </label>
+          {priorityReady && (
+            <label className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-slate-600">
+              <input
+                type="checkbox"
+                checked={draftPriority}
+                onChange={(e) => setDraftPriority(e.target.checked)}
+                aria-label="1순위"
+                className="h-4 w-4 accent-red-600"
+              />
+              1순위
+            </label>
+          )}
           <span className="ml-auto flex gap-1.5">
             <Button type="button" variant="secondary" size="sm" onClick={async () => (await leave()) && closeEdit()}>
               취소
@@ -568,10 +645,17 @@ function TodoRow({
   }
 
   const late = !todo.done && todo.todo_date < today;
+  // 안 끝낸 1순위(113 SQL, 12/4) — 줄 전체 빨강·흰 굵은 글씨, 단추도 흰 글씨
+  const top = isTopPriority(todo);
   // 줄 배치: 체크칸 · 내용, 단추는 sm부터 오른쪽(휴대폰은 내용 아래). PC는 내용과 단추가 멀어서 마우스를 올린 줄을 칠해 이어 보이게
   // (todoRowStyles — 12/1 사용자 요청), 칠한 칸이 글자에 붙지 않게 양옆으로 조금 넓힘
   return (
-    <li className={cx(rowHoverClass, "-mx-2 grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2 gap-y-1 px-2 py-2 sm:grid-cols-[auto_minmax(0,1fr)_auto]")}>
+    <li
+      className={cx(
+        top ? rowPriorityClass : rowHoverClass,
+        "-mx-2 grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2 gap-y-1 px-2 py-2 sm:grid-cols-[auto_minmax(0,1fr)_auto]"
+      )}
+    >
       <label htmlFor={checkboxId} className={cx("-m-1 p-1", canEdit ? "cursor-pointer" : "cursor-default")}>
         <input
           id={checkboxId}
@@ -585,12 +669,17 @@ function TodoRow({
       </label>
       <div className="min-w-0">
         {showDate && (
-          <p className={cx("text-[11px]", todo.done ? "text-slate-400" : "text-red-600")}>
+          <p className={cx("text-[11px]", top ? "text-white/90" : todo.done ? "text-slate-400" : "text-red-600")}>
             {dateLabel}
             {!todo.done && ` · ${daysBetween(todo.todo_date, today)}일 지남`}
           </p>
         )}
-        <p className={cx("whitespace-pre-line break-words text-sm", todo.done ? "text-slate-400 line-through" : "text-slate-800")}>
+        <p
+          className={cx(
+            "whitespace-pre-line break-words text-sm",
+            top ? priorityTextClass : todo.done ? "text-slate-400 line-through" : "text-slate-800"
+          )}
+        >
           {/* inline-block이라 끝낸 일의 줄긋기가 표시에는 안 그어짐 */}
           {todo.rule_id && <RepeatMark className="mr-1 inline-block text-xs" />}
           {todo.content}
@@ -598,8 +687,11 @@ function TodoRow({
       </div>
       {canEdit && (
         <div className="col-start-2 flex flex-wrap items-center gap-1 sm:col-start-3 sm:row-start-1">
+          {priorityReady && (
+            <PriorityCheck todo={todo} top={top} label={label} onToggle={onTogglePriority} />
+          )}
           {late && (
-            <button type="button" onClick={moveToToday} title="오늘 날짜로 옮기기" className={rowTodayButtonClass}>
+            <button type="button" onClick={moveToToday} title="오늘 날짜로 옮기기" className={top ? rowPriorityButtonClass : rowTodayButtonClass}>
               오늘로
             </button>
           )}
@@ -613,7 +705,7 @@ function TodoRow({
                 title="위로 한 칸"
                 data-move-id={todo.id}
                 data-move-dir="up"
-                className={rowMoveButtonClass}
+                className={top ? rowPriorityMoveButtonClass : rowMoveButtonClass}
               >
                 ▲
               </button>
@@ -625,26 +717,28 @@ function TodoRow({
                 title="아래로 한 칸"
                 data-move-id={todo.id}
                 data-move-dir="down"
-                className={rowMoveButtonClass}
+                className={top ? rowPriorityMoveButtonClass : rowMoveButtonClass}
               >
                 ▼
               </button>
             </>
           )}
+          <TodoDateButton todo={todo} today={today} onError={onError} className={top ? rowPriorityButtonClass : rowButtonClass} />
           <button
             type="button"
             onClick={() => {
               onError(null);
               setDraft(todo.content);
               setDraftDate(todo.todo_date);
+              setDraftPriority(todo.priority === true);
               setEditing(true);
             }}
             aria-label={`${label} 수정`}
-            className={rowButtonClass}
+            className={top ? rowPriorityButtonClass : rowButtonClass}
           >
             수정
           </button>
-          <button type="button" onClick={remove} aria-label={`${label} 삭제`} className={rowDeleteButtonClass}>
+          <button type="button" onClick={remove} aria-label={`${label} 삭제`} className={top ? rowPriorityButtonClass : rowDeleteButtonClass}>
             삭제
           </button>
         </div>
@@ -653,10 +747,46 @@ function TodoRow({
   );
 }
 
-/** 새 할 일 칸 — 할 일 탭(고른 날)·대시보드 할 일 창(오늘)이 같이 씀 */
-export function TodoAddBox({ date, today }: { date: string; today: string }) {
+/**
+ * 줄의 "1순위" 체크칸(113 SQL, 12/4 사용자 요청 "체크박스로 걸고 끄고") — 누르면 바로 저장(useTodoDoneToggle의 togglePriority — 바로 맨 위로,
+ * 실패하면 되돌림). 할 일 탭·대시보드 할 일 창이 같이 씀. 빨간 줄(top)에선 흰 글씨.
+ */
+export function PriorityCheck({
+  todo,
+  top,
+  label,
+  onToggle,
+}: {
+  todo: Todo;
+  top: boolean;
+  label: string;
+  onToggle: (todo: Todo) => void;
+}) {
+  return (
+    <label
+      title={todo.priority ? "1순위 끄기" : "1순위로(빨간 줄, 맨 위)"}
+      className={cx(
+        "inline-flex shrink-0 cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-xs transition-colors",
+        top ? "font-semibold text-white hover:bg-white/20" : "text-slate-500 group-hover:text-slate-800 hover:bg-white"
+      )}
+    >
+      <input
+        type="checkbox"
+        checked={todo.priority === true}
+        onChange={() => onToggle(todo)}
+        aria-label={`${label} 1순위`}
+        className={cx("h-4 w-4", top ? "accent-white" : "accent-red-600")}
+      />
+      1순위
+    </label>
+  );
+}
+
+/** 새 할 일 칸 — 할 일 탭(고른 날)·대시보드 할 일 창(오늘)이 같이 씀. priorityReady(113 SQL)면 "1순위" 체크(1순위로 추가) */
+export function TodoAddBox({ date, today, priorityReady = false }: { date: string; today: string; priorityReady?: boolean }) {
   const pending = useGlobalPending();
   const [draft, setDraft] = useState("");
+  const [priority, setPriority] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // 같은 내용이면 다시 눌러도·연결이 끊겨 다시 보내도 같은 id(두 번 안 들어감 — lib/idempotentSave.ts)
   const keeper = useRef(createNewIdKeeper());
@@ -670,14 +800,16 @@ export function TodoAddBox({ date, today }: { date: string; today: string }) {
       setError(problem);
       return false;
     }
-    const [id] = keeper.current.idsFor({ date, content }, 1);
-    const result = await pending.run(() => addTodo({ id, todo_date: date, content }), { retry: true });
+    const top = priorityReady && priority;
+    const [id] = keeper.current.idsFor({ date, content, top }, 1);
+    const result = await pending.run(() => addTodo({ id, todo_date: date, content, ...(top ? { priority: true } : {}) }), { retry: true });
     if (result?.error) {
       setError(result.error);
       return false;
     }
     keeper.current.reset();
     setDraft("");
+    setPriority(false);
     setError(null);
     inputRef.current?.focus();
     return true;
@@ -710,6 +842,18 @@ export function TodoAddBox({ date, today }: { date: string; today: string }) {
           aria-label={`${dateLabel} 새 할 일`}
           className={cx(fieldClass, "block min-w-0 flex-1")}
         />
+        {priorityReady && (
+          <label className="flex shrink-0 cursor-pointer items-center gap-1 self-center text-xs font-medium text-slate-600">
+            <input
+              type="checkbox"
+              checked={priority}
+              onChange={(e) => setPriority(e.target.checked)}
+              aria-label="1순위로 추가"
+              className="h-4 w-4 accent-red-600"
+            />
+            1순위
+          </label>
+        )}
         <Button type="button" onClick={() => void add()}>
           추가
         </Button>
