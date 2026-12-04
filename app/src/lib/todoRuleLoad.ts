@@ -31,7 +31,17 @@ export async function generateDueTodos(
   today: string
 ): Promise<{ rules: TodoRule[]; error: string | null }> {
   const plans = rules.map((rule) => ({ rule, plan: generationPlan(rule, today) }));
-  const rows = plans.flatMap(({ rule, plan }) => plan.dates.map((todo_date) => ({ todo_date, content: rule.content, rule_id: rule.id })));
+  // 1순위 반복(113 SQL, 12/4)이면 만드는 할 일도 1순위 — 반복에 1순위 칸이 있을 때만(실행 전엔 할 일 표에도 칸이 없음) 모든 줄에 같은 칸으로
+  // (한 번에 넣는 줄들은 칸이 같아야 함 — 빠진 칸은 빈값이 되어 "1순위 아님" 기본값이 안 들어감)
+  const withPriority = rules.some((r) => r.priority !== undefined);
+  const rows = plans.flatMap(({ rule, plan }) =>
+    plan.dates.map((todo_date) => ({
+      todo_date,
+      content: rule.content,
+      rule_id: rule.id,
+      ...(withPriority ? { priority: rule.priority === true } : {}),
+    }))
+  );
   if (rows.length > 0) {
     // 그날 맨 아래로(12/2 할 일 순서 바꾸기) — 만들 날들에 이미 있는 할 일의 순서 칸 다음부터(같은 날 여러 개면 반복 순서대로). 못 읽으면
     // 1부터(순서만 어긋나고 만들기는 그대로).

@@ -81,6 +81,14 @@ export const SQL_ITEMS: SqlItem[] = [
       { kind: "column", table: "todos", column: "rule_id" },
     ],
   },
+  {
+    file: "113",
+    feature: "할 일 1순위",
+    probes: [
+      { kind: "column", table: "todos", column: "priority" },
+      { kind: "column", table: "todo_rules", column: "priority" },
+    ],
+  },
 ];
 
 const MISSING_TABLE = new Set(["PGRST205", "42P01"]);

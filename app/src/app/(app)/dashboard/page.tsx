@@ -54,7 +54,7 @@ import { ReceivableAgingTable } from "@/components/ReceivableAgingTable";
 import { RecentTransactionsTable, type RecentTxRow } from "@/components/RecentTransactionsTable";
 import { findDuplicateCandidates, splitDismissed, uncategorizedPurchases } from "@/lib/ledgerCheck";
 import { loadDuplicateDismissals } from "@/lib/duplicateDismissalLoad";
-import { loadTodoBoard } from "@/lib/todoLoad";
+import { loadTodoBoard, todoPriorityReady } from "@/lib/todoLoad";
 import { loadRulesAndGenerate } from "@/lib/todoRuleLoad";
 import { DashboardTodoPanel } from "@/components/DashboardTodoPanel";
 import { unbilledRemainingByGroup } from "@/lib/projectProfit";
@@ -302,9 +302,13 @@ export default async function DashboardPage({
     // 메모칸 아래 할 일 창(111 SQL, 작업일지 "할 일" 탭과 같은 표) — 오늘 할 일 전부(끝낸 수 세기) + 지난 날 안 끝낸 일. 실행 전이면 창 없음.
     // 반복 할 일(112 SQL)의 오늘 몫을 먼저 할 일로 만들고(관리자·직원) 불러옴 — 할 일 탭을 안 열어도 오늘 반복 할 일이 보이게.
     getCurrentRole().then(async (role) => {
-      const rules = await loadRulesAndGenerate(supabase, { today: todayKey, canEdit: role === "admin" || role === "staff" });
+      const [rules, priorityReady] = await Promise.all([
+        loadRulesAndGenerate(supabase, { today: todayKey, canEdit: role === "admin" || role === "staff" }),
+        // 할 일 1순위 칸(113 SQL)이 있는지 — 실행 전이면 1순위 체크칸을 숨김
+        todoPriorityReady(supabase),
+      ]);
       const board = await loadTodoBoard(supabase, { from: todayKey, to: todayKey, today: todayKey });
-      return { ...board, ruleError: rules.error };
+      return { ...board, ruleError: rules.error, priorityReady };
     }),
   ]);
   const todoRole = await getCurrentRole();
@@ -591,6 +595,7 @@ export default async function DashboardPage({
           error={todoBoard.error}
           ruleError={todoBoard.ruleError}
           canEdit={todoRole === "admin" || todoRole === "staff"}
+          priorityReady={todoBoard.priorityReady}
         />
       )}
 

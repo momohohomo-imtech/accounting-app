@@ -17,3 +17,16 @@ export const rowDeleteButtonClass = `${rowButtonBase} text-slate-500 group-hover
 export const rowTodayButtonClass = `${rowButtonBase} text-brand-dark`;
 /** 순서 ▲▼(할 일 탭 그날 목록 — 12/2 순서 바꾸기) — 휴대폰에서 누르기 쉽게 폭을 조금 넓힘 */
 export const rowMoveButtonClass = `${rowButtonBase} min-w-7 text-center text-slate-500 group-hover:text-slate-800 hover:text-slate-900`;
+
+// 1순위 줄(12/4 사용자 요청 "1순위 할 일은 빨간색 배경색에 흰 BOLD 글씨") — 안 끝낸 1순위 줄 전체를 빨갛게, 글씨는 흰 굵은 글씨. 마우스를 올리면
+// 조금 더 진한 빨강(위 rowHoverClass의 연한 파랑으로 바뀌지 않게 따로), 줄 안 단추도 빨간 바탕에 맞게 흰 글씨.
+
+/** 1순위 줄(li)에 — rowHoverClass 대신 */
+export const rowPriorityClass = "group bg-red-600 text-white transition-colors hover:bg-red-700 has-focus-visible:bg-red-700";
+/** 1순위 줄의 내용 글씨 */
+export const priorityTextClass = "font-bold text-white";
+/** 1순위 줄 안 단추(수정·삭제·날짜·오늘로·▲▼) */
+export const rowPriorityButtonClass =
+  "rounded px-1.5 py-0.5 text-xs font-semibold text-white transition-colors hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent";
+/** 1순위 줄의 순서 ▲▼ */
+export const rowPriorityMoveButtonClass = `${rowPriorityButtonClass} min-w-7 text-center`;

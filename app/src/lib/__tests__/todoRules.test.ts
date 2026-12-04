@@ -181,6 +181,10 @@ test("입력 다듬기·확인: 고른 방식의 칸만 남기고, 빠진 값은
   // 날짜 칸만 확인(입력 중 미리보기 — 내용을 쓰기 전에도)
   assert.equal(scheduleProblem(normalizeRuleInput({ ...base, content: "" })), null);
   assert.equal(scheduleProblem(normalizeRuleInput({ ...base, content: "", weekdays: [] })), "요일을 하나 이상 골라 주세요.");
+  // 1순위(113 SQL, 12/4) — 화면이 보낸 때만 저장 칸에(113 전 화면은 안 보냄 → 칸 없음)
+  assert.ok(!("priority" in n));
+  assert.equal(normalizeRuleInput({ ...base, priority: true }).priority, true);
+  assert.equal(normalizeRuleInput({ ...base, priority: false }).priority, false);
 });
 
 test("해 넘김: 12월 28일까지 만든 반복을 1월에 열면 새해 몫(매달 1일·월요일·말일), 예정도 새해 달력에", () => {

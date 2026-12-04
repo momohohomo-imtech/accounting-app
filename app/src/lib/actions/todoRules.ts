@@ -44,6 +44,8 @@ function rowOf(input: TodoRuleInput) {
     start_date: input.start_date,
     end_date: input.end_date,
     paused: Boolean(input.paused),
+    // 1순위(113 SQL) — 화면이 보낼 때만(113 실행 전 화면엔 체크칸이 없어서 안 보냄 — 넣으면 "칸 없음" 오류)
+    ...(input.priority === undefined ? {} : { priority: input.priority === true }),
   };
 }
 

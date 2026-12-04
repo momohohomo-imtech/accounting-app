@@ -152,3 +152,18 @@ test("열 때: 112 전이면 반복 없음(안내 없음), 조회 전용은 안 
   assert.equal(a.error, "반복 할 일을 만들지 못했습니다: 가짜 저장 실패");
   assert.equal(a.rules?.[0].generated_until, "2026-11-29");
 });
+
+test("만들기(1순위, 12/4): 1순위 반복이면 만드는 할 일도 1순위 — 113 후엔 모든 줄에 같은 칸, 113 전(반복에 칸 없음)엔 칸을 안 보냄", async () => {
+  const f = fake();
+  await generateDueTodos(f.supabase, [rule({ id: "a", priority: true }), rule({ id: "b", priority: false, content: "가짜 둘째" })], TODAY);
+  assert.deepEqual(
+    (f.calls[0].rows as { rule_id: string; priority?: boolean }[]).map((r) => [r.rule_id, r.priority]),
+    [
+      ["a", true],
+      ["b", false],
+    ]
+  );
+  const before = fake();
+  await generateDueTodos(before.supabase, [rule({ id: "a" })], TODAY);
+  assert.ok(!("priority" in (before.calls[0].rows as Record<string, unknown>[])[0]));
+});

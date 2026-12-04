@@ -8,11 +8,13 @@ import {
   dayProgress,
   daysBetween,
   deleteTodoMessage,
-  doneLast,
+  todoListOrder,
   dueTodoLines,
   isTodoDate,
+  isTopPriority,
   mergeTodos,
   moveInOrder,
+  moveWithinPriority,
   nextSortOrder,
   normalizeTodoContent,
   orderValues,
@@ -116,8 +118,8 @@ test("끝낸 일은 아래로: 안 끝낸 일(순서대로) 다음 끝낸 일(�
   const b = todo("2026-11-29", "가짜 둘째");
   const c = todo("2026-11-29", "가짜 셋째");
   const checked = [{ ...a, done: true }, b, { ...c, done: true }];
-  assert.deepEqual(doneLast(checked).map((t) => t.content), ["가짜 둘째", "가짜 첫째", "가짜 셋째"]);
-  assert.deepEqual(doneLast([a, b, c]).map((t) => t.content), ["가짜 첫째", "가짜 둘째", "가짜 셋째"]);
+  assert.deepEqual(todoListOrder(checked).map((t) => t.content), ["가짜 둘째", "가짜 첫째", "가짜 셋째"]);
+  assert.deepEqual(todoListOrder([a, b, c]).map((t) => t.content), ["가짜 첫째", "가짜 둘째", "가짜 셋째"]);
   // 남겨 둔 체크(keep)는 목록에 없을 때만 더함
   const kept = new Map([[a.id, { ...a, done: true }]]);
   assert.equal(withKept([a], kept).find((t) => t.id === a.id)?.done, false);
@@ -215,21 +217,89 @@ test("순서 바꾸기: 그날 안 끝낸 일을 ▲▼로 한 칸씩, 순서 �
   assert.deepEqual([...orderValues(["c", "a", "b"])], [["c", 1], ["a", 2], ["b", 3]]);
   // 예전 할 일(순서 칸 0, 등록 순서) → c를 맨 위로 바꾸면 c·a·b, 끝낸 d는 그대로 맨 아래
   const day = [T("a"), T("b"), T("c"), T("d", { done: true })];
-  assert.deepEqual(doneLast(day).map((t) => t.id), ["a", "b", "c", "d"]);
+  assert.deepEqual(todoListOrder(day).map((t) => t.id), ["a", "b", "c", "d"]);
   const ids = moveInOrder(moveInOrder(["a", "b", "c"], "c", -1)!, "c", -1)!;
   assert.deepEqual(ids, ["c", "a", "b"]);
   const moved = withOrder(day, "2026-12-02", ids);
-  assert.deepEqual(doneLast(moved).map((t) => t.id), ["c", "a", "b", "d"]);
+  assert.deepEqual(todoListOrder(moved).map((t) => t.id), ["c", "a", "b", "d"]);
   // 다른 날 할 일은 안 바뀜
   assert.equal(withOrder([T("z", { todo_date: "2026-12-03" })], "2026-12-02", ["z"])[0].sort_order, 0);
   // 새로 추가·"오늘로"·반복으로 들어오는 일 = 그날 가장 큰 순서 칸 + 1 → 맨 아래(끝낸 일 위)
   const next = nextSortOrder(moved.map((t) => t.sort_order));
   assert.equal(next, 4);
-  assert.deepEqual(doneLast([...moved, T("e", { sort_order: next, created_at: "2026-11-01T00:00:00Z" })]).map((t) => t.id), ["c", "a", "b", "e", "d"]);
+  assert.deepEqual(todoListOrder([...moved, T("e", { sort_order: next, created_at: "2026-11-01T00:00:00Z" })]).map((t) => t.id), ["c", "a", "b", "e", "d"]);
   assert.equal(nextSortOrder([]), 1);
   assert.equal(nextSortOrder([0, 0]), 1);
   assert.equal(nextSortOrder([-3, 2, Number.NaN]), 3);
   // 같은 순서 칸이면 등록 순서
   assert.ok(compareTodo(T("a", { sort_order: 1 }), T("b", { sort_order: 1 })) < 0);
   assert.equal(TODO_REORDER_MAX, 200);
+});
+
+test("1순위(12/4): 안 끝낸 1순위만 빨간 줄·맨 위 — 끝낸 1순위는 끝낸 일과 같이 맨 아래, 113 실행 전(칸 없음)은 1순위 아님", () => {
+  assert.equal(isTopPriority({ priority: true, done: false }), true);
+  assert.equal(isTopPriority({ priority: true, done: true }), false);
+  assert.equal(isTopPriority({ priority: false, done: false }), false);
+  assert.equal(isTopPriority({ done: false }), false);
+  const d = "2026-12-04";
+  const a = todo(d, "가짜 보통 첫째", false, { sort_order: 1 });
+  const b = todo(d, "가짜 1순위", false, { sort_order: 2, priority: true });
+  const c = todo(d, "가짜 보통 둘째", false, { sort_order: 3 });
+  const e = todo(d, "가짜 끝낸 1순위", true, { sort_order: 4, priority: true });
+  const f = todo(d, "가짜 1순위 둘째", false, { sort_order: 5, priority: true });
+  // 그날 목록: 안 끝낸 1순위(순서대로) → 보통 → 끝낸 일
+  assert.deepEqual(todoListOrder([a, b, c, e, f]).map((t) => t.content), ["가짜 1순위", "가짜 1순위 둘째", "가짜 보통 첫째", "가짜 보통 둘째", "가짜 끝낸 1순위"]);
+  // 끝냄을 풀면 다시 1순위 무리로(원래 순서 자리)
+  assert.deepEqual(todoListOrder([a, b, c, { ...e, done: false }, f]).map((t) => t.content).slice(0, 3), ["가짜 1순위", "가짜 끝낸 1순위", "가짜 1순위 둘째"]);
+  // 1순위를 끄면 보통 할 일 사이 원래 자리로
+  assert.deepEqual(todoListOrder([a, { ...b, priority: false }, c]).map((t) => t.content), ["가짜 보통 첫째", "가짜 1순위", "가짜 보통 둘째"]);
+  // 달력 칸도 1순위 먼저
+  assert.deepEqual(calendarCellLines([a, b, c, e, f], 3).shown.map((t) => t.content), ["가짜 1순위", "가짜 1순위 둘째", "가짜 보통 첫째"]);
+});
+
+test("1순위 — 대시보드·지난 일: 안 끝낸 1순위(오늘 → 지난 날) → 보통(오늘 → 지난 날) → 방금 체크한 일", () => {
+  const today = "2026-12-04";
+  const todayNormal = todo(today, "가짜 오늘 보통", false, { sort_order: 1 });
+  const todayTop = todo(today, "가짜 오늘 1순위", false, { sort_order: 2, priority: true });
+  const lateNormal = todo("2026-12-01", "가짜 지난 보통");
+  const lateTop = todo("2026-12-02", "가짜 지난 1순위", false, { priority: true });
+  const oldTop = todo("2026-11-20", "가짜 오래된 1순위", false, { priority: true });
+  const doneTop = { ...todo(today, "가짜 방금 끝낸 1순위", false, { priority: true }), done: true };
+  const lines = dueTodoLines([todayNormal, todayTop, lateNormal, lateTop, oldTop, doneTop], today, new Map([[doneTop.id, doneTop]]));
+  assert.deepEqual(lines.map((l) => l.todo.content), [
+    "가짜 오늘 1순위",
+    "가짜 오래된 1순위",
+    "가짜 지난 1순위",
+    "가짜 오늘 보통",
+    "가짜 지난 보통",
+    "가짜 방금 끝낸 1순위",
+  ]);
+  // 할 일 탭 "지난 날 안 끝낸 일" 칸(late만)도 1순위 먼저
+  assert.deepEqual(lines.filter((l) => l.late).map((l) => l.todo.content), ["가짜 오래된 1순위", "가짜 지난 1순위", "가짜 지난 보통"]);
+});
+
+test("1순위 — 순서 ▲▼는 같은 무리 안에서만(보통 할 일은 1순위 위로 못 감), 저장할 순서는 그날 안 끝낸 일 전체", () => {
+  const list = [
+    { id: "p1", priority: true },
+    { id: "p2", priority: true },
+    { id: "n1" },
+    { id: "n2", priority: false },
+  ];
+  assert.deepEqual(moveWithinPriority(list, "p2", -1), ["p2", "p1", "n1", "n2"]);
+  assert.deepEqual(moveWithinPriority(list, "n2", -1), ["p1", "p2", "n2", "n1"]);
+  assert.equal(moveWithinPriority(list, "n1", -1), null); // 보통 맨 위 — 1순위 위로 못 감
+  assert.equal(moveWithinPriority(list, "p2", 1), null); // 1순위 맨 아래 — 보통 아래로 못 감
+  assert.equal(moveWithinPriority(list, "p1", -1), null);
+  assert.equal(moveWithinPriority(list, "x", 1), null);
+  // 1순위가 없으면 예전과 같음
+  assert.deepEqual(moveWithinPriority([{ id: "a" }, { id: "b" }], "b", -1), ["b", "a"]);
+});
+
+test("113 SQL 실행 여부(1순위 칸) — 칸을 한 줄 읽어 오류면 아직 없음(1순위 체크칸 숨김)", async () => {
+  const { todoPriorityReady } = await import("@/lib/todoLoad");
+  const client = (error: unknown) => ({ from: () => ({ select: () => ({ limit: async () => ({ error }) }) }) });
+  assert.equal(await todoPriorityReady(client(null)), true);
+  assert.equal(await todoPriorityReady(client({ code: "42703" })), false);
+  const throwing = { from: () => ({ select: () => ({ limit: async () => { throw new Error("가짜 연결 끊김"); } }) }) };
+  assert.equal(await todoPriorityReady(throwing), false);
 });
