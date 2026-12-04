@@ -3,7 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { fetchAllData, fetchAllRows, fetchAllRowsIn } from "@/lib/supabaseFetchAll";
 import { nowKst, nowKstParts } from "@/lib/kstDate";
 import { getCurrentRole } from "@/lib/currentRole";
-import { loadProjectTxAndAgency } from "@/lib/projectTxLoad";
+import { loadAgencyTotals, loadProjectTxAndAgency } from "@/lib/projectTxLoad";
 import { projectBasedProfit, type OutlookProject } from "@/lib/projectProfit";
 import { formatWon } from "@/lib/format";
 import { YearFilter } from "@/components/YearFilter";
@@ -46,7 +46,8 @@ import {
 // 매출처별·매입처별 정리의 이름을 누르면 ?customer=·?vendor=로 상세 팝업(열려 있으면 인쇄는 팝업만).
 // 12/4 사용자 요청: 칸(창)은 모두 접힌 채로 시작(제목 줄에 요약), 맨 위에 올해 예상 매출·매입(올해를 볼 때만, 설명은 칸 아래 "산정 기준" 안) —
 // 매출은 프로젝트 기준(대시보드 "예상 매출액"과 같은 lib/projectProfit.ts의 projectBasedProfit), 매입은 지난 달 장부 + 이번 달부터 지난 10개월
-// 달 평균(lib/taxReview.ts의 purchaseForecast). 세무사 계정은 대행구매를 못 읽어(109 SQL) 예상 매출을 바르게 낼 수 없어 매입만.
+// 달 평균(lib/taxReview.ts의 purchaseForecast). 세무사 계정은 대행구매 표를 못 읽어서(109 SQL) 114 SQL 함수로 프로젝트별 대행구매 합계만 받아
+// 같은 계산(12/4 사용자 요청 "예상 매출도 확인할 수 있게") — 114 실행 전엔 세무사 계정은 예상 매입만.
 
 const TX_SELECT =
   "id, type, trans_date, client_id, client_name_raw, category_id, project_id, payment_method_id, payment_type, tax_invoice_issued, payment_group_id, item_name, created_at, sales_amount, sales_vat, purchase_amount, purchase_vat";
@@ -82,12 +83,12 @@ export default async function TaxReviewPage({
   const year = Number(yearParam) || currentYear;
   const asOf = creditAsOf(year, today);
   // 올해 예상 매출·매입(맨 위 칸)은 올해를 볼 때만 — 매입의 지난 10개월이 작년에 걸치면(1~10월) 그 작년 거래도 읽음, 매출은 그 해 귀속
-  // 프로젝트(대시보드와 같은 조회). 세무사 계정은 대행구매를 못 읽어서(109 SQL) 예상 매출 없이 매입만.
+  // 프로젝트(대시보드와 같은 조회). 세무사 계정은 대행구매 표 대신 114 SQL 함수로 프로젝트별 합계만(114 실행 전엔 예상 매출 없이 매입만).
   const forecastOn = year === currentYear;
   const forecastFrom = forecastWindowStart(today);
   const yearStart = `${year}-01-01`;
   const supabase = await createClient();
-  const salesForecastOn = forecastOn && (await getCurrentRole()) !== "tax_agent";
+  const taxAgent = (await getCurrentRole()) === "tax_agent";
 
   const [
     rows,
@@ -136,7 +137,7 @@ export default async function TaxReviewPage({
           )
         : Promise.resolve([] as ForecastTx[]),
       // 예상 매출(프로젝트 기준) — 대시보드 "예상 매출액"과 같은 그 해 귀속 프로젝트
-      salesForecastOn
+      forecastOn
         ? fetchAllRows<OutlookProject>((from, to) =>
             supabase
               .from("projects")
@@ -160,12 +161,25 @@ export default async function TaxReviewPage({
               .range(from, to)
         )
       : Promise.resolve([] as CreditPaymentLite[]),
-    // 예상 매출용 — 그 해 귀속 프로젝트에 붙은 거래(기간 무관)·대행구매(대시보드 이익 예상과 같은 조회)
-    salesForecastOn
-      ? loadProjectTxAndAgency(
-          supabase,
-          yearProjects.map((p) => p.id)
-        )
+    // 예상 매출용 — 그 해 귀속 프로젝트에 붙은 거래(기간 무관)·대행구매(대시보드 이익 예상과 같은 조회). 세무사 계정은 대행구매 표를 못 읽어서
+    // 합계만 114 함수로(없으면 null — 예상 매출을 숨김, 대행구매 없이 계산하면 실제보다 크게 나옴)
+    forecastOn
+      ? taxAgent
+        ? Promise.all([
+            loadProjectTxAndAgency(
+              supabase,
+              yearProjects.map((p) => p.id),
+              { agency: false }
+            ),
+            loadAgencyTotals(
+              supabase,
+              yearProjects.map((p) => p.id)
+            ),
+          ]).then(([{ projectTx }, agencyByProject]) => (agencyByProject ? { projectTx, agencyByProject } : null))
+        : loadProjectTxAndAgency(
+            supabase,
+            yearProjects.map((p) => p.id)
+          )
       : Promise.resolve(null),
   ]);
 
