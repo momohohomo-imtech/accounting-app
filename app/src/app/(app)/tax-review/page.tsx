@@ -2,9 +2,13 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { fetchAllData, fetchAllRows, fetchAllRowsIn } from "@/lib/supabaseFetchAll";
 import { nowKst, nowKstParts } from "@/lib/kstDate";
+import { getCurrentRole } from "@/lib/currentRole";
+import { loadProjectTxAndAgency } from "@/lib/projectTxLoad";
+import { projectBasedProfit, type OutlookProject } from "@/lib/projectProfit";
 import { formatWon } from "@/lib/format";
 import { YearFilter } from "@/components/YearFilter";
 import { CollapsibleSection } from "@/components/CollapsibleSection";
+import { DetailToggle } from "@/components/DetailToggle";
 import { SortableSimpleTable, type SortableCell } from "@/components/SortableSimpleTable";
 import { ReportExcelButton } from "@/components/ReportExcelButton";
 import { PrintButton } from "@/components/PrintButton";
@@ -15,6 +19,8 @@ import {
   categoryExpenseRows,
   creditAsOf,
   creditBalanceRows,
+  FORECAST_AVG_MONTHS,
+  forecastWindowStart,
   incomeSummary,
   invoicePeriodRows,
   monthlyRows,
@@ -22,9 +28,11 @@ import {
   noticeFor,
   partnerDetail,
   partnerRows,
+  purchaseForecast,
   vatPeriodRows,
   type Amounts,
   type CreditPaymentLite,
+  type ForecastTx,
   type NamedRef,
   type PartnerRow,
   type PartnerSide,
@@ -36,9 +44,14 @@ import {
 // (미들웨어가 세무사에겐 매입매출 목록과 이 화면만 열어 줌). 세무사 계정이 읽을 수 있는 표로만 — 계산은 lib/taxReview.ts.
 // 읽기만(저장·수정 없음). 표마다 엑셀, 위에 전체 엑셀(장마다 표 하나)·인쇄(접힌 칸도 다 나옴).
 // 매출처별·매입처별 정리의 이름을 누르면 ?customer=·?vendor=로 상세 팝업(열려 있으면 인쇄는 팝업만).
+// 12/4 사용자 요청: 칸(창)은 모두 접힌 채로 시작(제목 줄에 요약), 맨 위에 올해 예상 매출·매입(올해를 볼 때만, 설명은 칸 아래 "산정 기준" 안) —
+// 매출은 프로젝트 기준(대시보드 "예상 매출액"과 같은 lib/projectProfit.ts의 projectBasedProfit), 매입은 지난 달 장부 + 이번 달부터 지난 10개월
+// 달 평균(lib/taxReview.ts의 purchaseForecast). 세무사 계정은 대행구매를 못 읽어(109 SQL) 예상 매출을 바르게 낼 수 없어 매입만.
 
 const TX_SELECT =
-  "id, type, trans_date, client_id, client_name_raw, category_id, payment_method_id, payment_type, tax_invoice_issued, payment_group_id, item_name, created_at, sales_amount, sales_vat, purchase_amount, purchase_vat";
+  "id, type, trans_date, client_id, client_name_raw, category_id, project_id, payment_method_id, payment_type, tax_invoice_issued, payment_group_id, item_name, created_at, sales_amount, sales_vat, purchase_amount, purchase_vat";
+/** 올해 예상 칸의 달 평균에 드는 작년 거래 — 금액 계산에 쓰는 칸만 */
+const FORECAST_SELECT = "id, type, trans_date, category_id, sales_amount, sales_vat, purchase_amount, purchase_vat";
 
 // 화면 칸(글자·정렬값) + 엑셀 값(x — 금액·건수는 숫자, 글자 칸은 글자 그대로)
 type Cell = SortableCell & { x: string | number };
@@ -68,10 +81,25 @@ export default async function TaxReviewPage({
   const today = nowKstParts().date;
   const year = Number(yearParam) || currentYear;
   const asOf = creditAsOf(year, today);
+  // 올해 예상 매출·매입(맨 위 칸)은 올해를 볼 때만 — 매입의 지난 10개월이 작년에 걸치면(1~10월) 그 작년 거래도 읽음, 매출은 그 해 귀속
+  // 프로젝트(대시보드와 같은 조회). 세무사 계정은 대행구매를 못 읽어서(109 SQL) 예상 매출 없이 매입만.
+  const forecastOn = year === currentYear;
+  const forecastFrom = forecastWindowStart(today);
+  const yearStart = `${year}-01-01`;
   const supabase = await createClient();
+  const salesForecastOn = forecastOn && (await getCurrentRole()) !== "tax_agent";
 
-  const [rows, { data: categoryData }, { data: methodData }, { data: clientData }, { data: noticeData }, { data: firstTx }, creditTxs] =
-    await Promise.all([
+  const [
+    rows,
+    { data: categoryData },
+    { data: methodData },
+    { data: clientData },
+    { data: noticeData },
+    { data: firstTx },
+    creditTxs,
+    forecastPrev,
+    yearProjects,
+  ] = await Promise.all([
       fetchAllRows<TaxReviewTx>((from, to) =>
         supabase
           .from("transactions")
@@ -96,19 +124,50 @@ export default async function TaxReviewPage({
           .order("id", { ascending: true })
           .range(from, to)
       ),
+      forecastOn && forecastFrom < yearStart
+        ? fetchAllRows<ForecastTx>((from, to) =>
+            supabase
+              .from("transactions")
+              .select(FORECAST_SELECT)
+              .gte("trans_date", forecastFrom)
+              .lt("trans_date", yearStart)
+              .order("id", { ascending: true })
+              .range(from, to)
+          )
+        : Promise.resolve([] as ForecastTx[]),
+      // 예상 매출(프로젝트 기준) — 대시보드 "예상 매출액"과 같은 그 해 귀속 프로젝트
+      salesForecastOn
+        ? fetchAllRows<OutlookProject>((from, to) =>
+            supabase
+              .from("projects")
+              .select("id, name, status, quote_amount, parent_project_id")
+              .eq("year", year)
+              .order("id", { ascending: true })
+              .range(from, to)
+          )
+        : Promise.resolve([] as OutlookProject[]),
     ]);
-  const payments = creditTxs.length
-    ? await fetchAllRowsIn<CreditPaymentLite>(
-        creditTxs.map((t) => t.id),
-        (ids, from, to) =>
-          supabase
-            .from("credit_payments")
-            .select("transaction_id, paid_date, remaining_amount, created_at")
-            .in("transaction_id", ids)
-            .order("id", { ascending: true })
-            .range(from, to)
-      )
-    : [];
+  const [payments, salesInputs] = await Promise.all([
+    creditTxs.length
+      ? fetchAllRowsIn<CreditPaymentLite>(
+          creditTxs.map((t) => t.id),
+          (ids, from, to) =>
+            supabase
+              .from("credit_payments")
+              .select("transaction_id, paid_date, remaining_amount, created_at")
+              .in("transaction_id", ids)
+              .order("id", { ascending: true })
+              .range(from, to)
+        )
+      : Promise.resolve([] as CreditPaymentLite[]),
+    // 예상 매출용 — 그 해 귀속 프로젝트에 붙은 거래(기간 무관)·대행구매(대시보드 이익 예상과 같은 조회)
+    salesForecastOn
+      ? loadProjectTxAndAgency(
+          supabase,
+          yearProjects.map((p) => p.id)
+        )
+      : Promise.resolve(null),
+  ]);
 
   const categories = (categoryData ?? []) as TaxCategory[];
   const methods = (methodData ?? []) as NamedRef[];
@@ -135,6 +194,15 @@ export default async function TaxReviewPage({
   const income = incomeSummary(rows, categories);
   const months = monthlyRows(rows, categories);
   const credit = creditBalanceRows(creditTxs, payments, asOf, clients);
+  const forecast = forecastOn ? purchaseForecast([...forecastPrev, ...rows], categories, today, firstTx?.[0]?.trans_date ?? null) : null;
+  // 예상 매출 = 대시보드 "예상 매출액"(projectBasedProfit의 revenue — 귀속 프로젝트 발주액 − 대행구매, 실제 발행이 더 크면 그 금액, 발주액
+  // 없으면 실제 매출 + 프로젝트 없는 그 해 매출). 그 해 거래는 이 화면이 읽은 것에 카테고리를 붙여 그대로.
+  const expectedSales = (() => {
+    if (!salesInputs) return null;
+    const catById = new Map(categories.map((c) => [c.id, c]));
+    const yearTx = rows.map((t) => ({ ...t, project_id: t.project_id ?? null, expense_categories: t.category_id ? catById.get(t.category_id) ?? null : null }));
+    return projectBasedProfit(yearProjects, salesInputs.projectTx, yearTx, salesInputs.agencyByProject).revenue;
+  })();
   const receivable = credit.filter((c) => c.side === "외상매출금");
   const payable = credit.filter((c) => c.side === "외상매입금");
   const sumOf = <T,>(list: T[], f: (x: T) => number) => list.reduce((s, x) => s + f(x), 0);
@@ -323,6 +391,87 @@ export default async function TaxReviewPage({
 
   const filingSeason = currentMonth <= 5 && year === currentYear;
 
+  // 올해 예상 매출·매입 칸(12/4) — 큰 숫자 2칸(휴대폰은 한 줄에 하나, 세무사 계정은 매입만) + 아래 "산정 기준"(숨김, 인쇄엔 늘 나옴)
+  const forecastCard = (() => {
+    if (!forecast) return null;
+    const { month } = forecast;
+    const range = (a: number, b: number) => (a === b ? `${a}월` : `${a}~${b}월`);
+    const ym = (key: string) => ({ y: Number(key.slice(0, 4)), m: Number(key.slice(5, 7)) });
+    const avgRange = (() => {
+      if (!forecast.avgFrom || !forecast.avgTo) return "";
+      const a = ym(forecast.avgFrom);
+      const b = ym(forecast.avgTo);
+      if (a.y !== b.y) return `${a.y}년 ${a.m}월~${b.y}년 ${b.m}월`;
+      return a.y === forecast.year ? range(a.m, b.m) : `${a.y}년 ${range(a.m, b.m)}`;
+    })();
+    const restLabel = month === 12 ? "이번 달(12월)" : `이번 달(${month}월)과 남은 달(${range(month + 1, 12)})`;
+    const amount = (v: number) => <span className="whitespace-nowrap tabular-nums">{formatWon(v)}</span>;
+    // 글자색은 한 가지만(색 클래스를 겹치면 빌드 순서에 따라 한쪽이 이김) — 마이너스면 빨강
+    const big = (v: number) => (
+      <dd className={`whitespace-nowrap text-lg font-semibold tabular-nums ${v < 0 ? "text-red-600" : "text-slate-900"}`}>{formatWon(v)}</dd>
+    );
+    const notes = (
+      <ul className="list-disc space-y-0.5 pl-4 text-xs leading-relaxed text-slate-600">
+        {expectedSales !== null && (
+          <li>
+            예상 매출: 올해 귀속 프로젝트(검토중 제외)의 발주액 − 대행구매액(실제로 발행한 매출이 더 크면 그 금액, 발주액이 없으면 발행한 매출) +
+            프로젝트 없이 등록한 올해 매출 — 대시보드 &quot;예상 매출액&quot;과 같은 계산.
+          </li>
+        )}
+        <li>
+          예상 매입: {month > 1 && <>지난 달({range(1, month - 1)})은 장부 그대로(아래 &quot;월별 매출·매입&quot;의 매입 공급가액과 같은 금액), </>}
+          {forecast.avgMonths === 0 ? (
+            <>{restLabel}은 지난 기록이 없어 장부에 적은 금액만.</>
+          ) : (
+            <>
+              {restLabel}은 지난 {forecast.avgMonths}개월({avgRange}
+              {forecast.avgMonths < FORECAST_AVG_MONTHS ? " — 앱 기록이 그때부터" : ""}) 달 평균 {amount(forecast.average)} — 장부에 이미 적은
+              매입이 평균보다 크면 그 금액({month}월 지금까지 {amount(forecast.currentRecorded)}).
+            </>
+          )}
+        </li>
+        <li>공급가액(부가세 제외)·거래일 기준, 외상 미정산 포함.</li>
+      </ul>
+    );
+    return (
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+          <h2 className="font-semibold text-slate-900">
+            {forecast.year}년 {expectedSales !== null ? "예상 매출·매입" : "예상 매입"}
+          </h2>
+          <p className="text-xs text-slate-500">
+            공급가액 기준 · {month}월 {Number(today.slice(8, 10))}일 현재
+          </p>
+        </div>
+        <dl className="mt-3 grid grid-cols-1 gap-3 min-[480px]:grid-cols-2">
+          {expectedSales !== null && (
+            <div className="rounded-lg bg-slate-50 px-3 py-2">
+              <dt className="text-xs text-slate-500">예상 매출</dt>
+              {big(expectedSales)}
+              <dd className="text-xs text-slate-500">프로젝트 기준 — 대시보드 예상 매출액과 같음</dd>
+            </div>
+          )}
+          <div className="rounded-lg bg-slate-50 px-3 py-2">
+            <dt className="text-xs text-slate-500">예상 매입</dt>
+            {big(forecast.total)}
+            <dd className="text-xs text-slate-500">
+              {month > 1 && (
+                <>
+                  실적({range(1, month - 1)}) {amount(forecast.past)} +{" "}
+                </>
+              )}
+              예상({range(month, 12)}) {amount(forecast.rest)}
+            </dd>
+          </div>
+        </dl>
+        <div className="mt-3 print:hidden">
+          <DetailToggle label="산정 기준">{notes}</DetailToggle>
+        </div>
+        <div className="mt-2 hidden print:block">{notes}</div>
+      </section>
+    );
+  })();
+
   return (
     <>
       {/* 인쇄는 A4 가로 — 칸이 많은 표(분기별 부가세 8칸 등)가 세로 A4 폭(약 718px)을 넘어 오른쪽 칸이 잘렸음. 이 화면에 있을 때만 쓰는
@@ -344,6 +493,8 @@ export default async function TaxReviewPage({
           </div>
         </div>
 
+        {forecastCard}
+
         {filingSeason && (
           <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 print:hidden">
             1~5월은 작년 신고 기간입니다(2기 확정 부가세 1월, 종합소득세 5월).{" "}
@@ -354,8 +505,14 @@ export default async function TaxReviewPage({
         )}
 
         <CollapsibleSection
-          title="부가가치세 신고 자료"
-          defaultOpen
+          title={
+            <span>
+              부가가치세 신고 자료{" "}
+              <span className="text-sm font-normal text-slate-500">
+                예상 납부(환급)세액 1기 {formatWon(vatBy.h1.net)} · 2기 {formatWon(vatBy.h2.net)}
+              </span>
+            </span>
+          }
           printAlways
           headerExtra={<div className="flex flex-wrap items-center gap-2 print:hidden">{excel("부가세 기간별")}</div>}
         >
@@ -452,7 +609,14 @@ export default async function TaxReviewPage({
         </CollapsibleSection>
 
         <CollapsibleSection
-          title="월별 매출·매입"
+          title={
+            <span>
+              월별 매출·매입{" "}
+              <span className="text-sm font-normal text-slate-500">
+                매출 {formatWon(sumOf(months, (m) => m.salesSupply))} · 매입 {formatWon(sumOf(months, (m) => m.purchaseSupply))}(공급가액)
+              </span>
+            </span>
+          }
           printAlways
           headerExtra={<div className="flex flex-wrap items-center gap-2 print:hidden">{excel("월별 매출매입")}</div>}
         >
