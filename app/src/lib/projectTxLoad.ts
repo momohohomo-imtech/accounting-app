@@ -9,7 +9,12 @@ export type ProjectTx = OutlookTx & { id: string; payment_type: string };
 
 // 그 해 귀속 프로젝트에 붙은 거래(기간 무관) + 프로젝트별 대행구매 합계 — 대시보드 이익 예상(loadProfitOutlook)과 프로젝트 목록
 // 연말 점검이 같은 조회로 lib/projectProfit.ts 계산에 넘김(예전엔 두 곳이 따로 조회했음). type을 주면 그 구분 거래만.
-export async function loadProjectTxAndAgency(supabase: Supabase, projectIds: string[], opts: { type?: "매출" | "매입" } = {}) {
+// agency: false면 대행구매 표는 안 읽음(세무사 계정 — 표 읽기 권한이 없어서 loadAgencyTotals로 합계만 받음).
+export async function loadProjectTxAndAgency(
+  supabase: Supabase,
+  projectIds: string[],
+  opts: { type?: "매출" | "매입"; agency?: boolean } = {}
+) {
   const agencyByProject = new Map<string, number>();
   if (projectIds.length === 0) return { projectTx: [] as ProjectTx[], agencyByProject };
   // 프로젝트가 수백 개여도 요청 주소가 너무 길어지지 않게 나눠 조회(fetchAllRowsIn).
@@ -22,19 +27,48 @@ export async function loadProjectTxAndAgency(supabase: Supabase, projectIds: str
       if (opts.type) query = query.eq("type", opts.type);
       return query.order("id", { ascending: true }).range(from, to);
     }),
-    fetchAllRowsIn<{ project_id: string; amount: number }>(projectIds, (ids, from, to) =>
-      supabase
-        .from("project_agency_purchases")
-        .select("project_id, amount")
-        .in("project_id", ids)
-        .order("id", { ascending: true })
-        .range(from, to)
-    ),
+    opts.agency === false
+      ? Promise.resolve([] as { project_id: string; amount: number }[])
+      : fetchAllRowsIn<{ project_id: string; amount: number }>(projectIds, (ids, from, to) =>
+          supabase
+            .from("project_agency_purchases")
+            .select("project_id, amount")
+            .in("project_id", ids)
+            .order("id", { ascending: true })
+            .range(from, to)
+        ),
   ]);
   for (const a of agencyRows) {
     agencyByProject.set(a.project_id, (agencyByProject.get(a.project_id) ?? 0) + Number(a.amount));
   }
   return { projectTx, agencyByProject };
+}
+
+type RpcClient = {
+  rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { code?: string; message?: string } | null }>;
+};
+
+/**
+ * 프로젝트별 대행구매 합계만(114 SQL 함수 project_agency_totals — 12/4 세무사 열람 예상 매출을 세무사 계정에서도). 세무사 계정은 대행구매
+ * 표를 못 읽어서(109 SQL) 품목·거래처 이름·메모 없이 합계만 받음. 함수가 없거나(114 실행 전) 오류면 null — 그 화면은 예상 매출을 숨김.
+ * 프로젝트 100개씩 나눠 부름(돌려받는 줄이 한 번에 1000줄을 넘지 않게).
+ */
+export async function loadAgencyTotals(supabase: RpcClient, projectIds: string[]): Promise<Map<string, number> | null> {
+  const chunks: string[][] = [];
+  for (let i = 0; i < projectIds.length; i += 100) chunks.push(projectIds.slice(i, i + 100));
+  try {
+    const results = await Promise.all(chunks.map((ids) => supabase.rpc("project_agency_totals", { p_project_ids: ids })));
+    const totals = new Map<string, number>();
+    for (const { data, error } of results) {
+      if (error) return null;
+      for (const r of (Array.isArray(data) ? data : []) as { project_id: string; amount: number | string | null }[]) {
+        totals.set(r.project_id, (totals.get(r.project_id) ?? 0) + Number(r.amount ?? 0));
+      }
+    }
+    return totals;
+  } catch {
+    return null;
+  }
 }
 
 export type EarlierOpenProject = { id: string; name: string; status: string | null; quote_amount: number | null; parent_project_id: string | null; year: number };
