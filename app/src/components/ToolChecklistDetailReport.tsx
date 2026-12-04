@@ -18,6 +18,11 @@ import { printToolName, splitToolNameNote } from "@/lib/toolNameNote";
 
 type FormMode = "none" | "kia" | "donghee";
 
+// 화성 반입반출증 인쇄 때 양식 표 높이(mm) — 인쇄 창 배율 106%로 뽑던 크기(사용자 요청 12/4). A4 세로·여백 10mm(globals.css
+// @page)면 인쇄 칸 190 × 277mm — 높이는 그 폭에 놓고 잼(휴대폰처럼 화면이 좁아도 같은 크기).
+const KIA_PRINT_HEIGHT_MM = 272;
+const KIA_PRINT_WIDTH_MM = 190;
+
 type GroupItem = { id: string; tool_name: string; quantity: string; for_access_pass: boolean };
 type Group = { label: string; items: GroupItem[] };
 
@@ -56,9 +61,13 @@ export function ToolChecklistDetailReport({
   const [formMode, setFormMode] = useState<FormMode>("none");
   // 동희 반입반출증 "업체(부서)" 칸 — 기본은 빈칸(사용자 요청 11/5 "기본 빈칸으로"), 양식 위 고르는 칸에서 우리 회사 상호를 고르면 채움
   const [companyName, setCompanyName] = useState("");
-  // 동희 반입반출증은 품목 수에 따라 여러 페이지로 늘어나는 게 정상이라, 전체를
-  // 억지로 1페이지에 욱여넣는 이 훅을 꺼야 함(아래 dongheePages 참고).
-  const printRef = usePrintFitToPage<HTMLDivElement>(270, formMode === "donghee");
+  // 공구명세서(양식 없음)만 전체를 한 장에 맞춤. 동희 반입반출증은 품목 수에 따라 여러 페이지로 늘어나는 게 정상이라
+  // 끄고(아래 dongheePages 참고), 화성 반입반출증은 아래 kiaPrintRef로 양식 표만 따로 맞춤.
+  const printRef = usePrintFitToPage<HTMLDivElement>(270, formMode !== "none");
+  // 화성 반입반출증: 양식 표만 재서 표 높이 272mm(A4 인쇄 칸 277mm 안)에 맞춤 — 사용자가 인쇄 창 배율 106%로 뽑아 보고 "좋다"며
+  // 기본으로 요청(12/4). 예전엔 화면에만 보이는 위 머리 줄(제목·단추, 인쇄엔 안 나옴)까지 재서 270mm에 맞춰 표가 약 256mm로 작게
+  // 나왔고, 106%로 뽑으면 약 272mm였음. 표만 인쇄 폭에서 재므로 화면 폭(머리 줄·칸 글자 줄바꿈)과 상관없이 같은 크기.
+  const kiaPrintRef = usePrintFitToPage<HTMLDivElement>(KIA_PRINT_HEIGHT_MM, formMode !== "kia", 1, KIA_PRINT_WIDTH_MM);
   useEscapeKey(true, () => closePopup(router, closeHref));
 
   // 마스터 목록 패딩용 항목(이 명세서에 실제로 안 담긴 것)은 제외 — 그렇지 않으면
@@ -208,7 +217,9 @@ export function ToolChecklistDetailReport({
         accessPassItems.length === 0 ? (
           <p className="py-6 text-center text-slate-400">반입반출증용으로 표시된 품목이 없습니다.</p>
         ) : (
-          <AccessPassPermitTable items={accessPassItems} />
+          <div ref={kiaPrintRef}>
+            <AccessPassPermitTable items={accessPassItems} />
+          </div>
         )
       ) : formMode === "donghee" ? (
         accessPassItems.length === 0 ? (
