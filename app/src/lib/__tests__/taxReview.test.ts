@@ -5,6 +5,7 @@ import {
   categoryExpenseRows,
   creditAsOf,
   creditBalanceRows,
+  forecastWindowStart,
   incomeSummary,
   invoicePeriodRows,
   monthlyRows,
@@ -12,6 +13,7 @@ import {
   nonInvoicePurchaseByMethod,
   partnerDetail,
   partnerRows,
+  purchaseForecast,
   vatPeriodRows,
   type TaxCategory,
   type TaxReviewTx,
@@ -233,4 +235,81 @@ test("예정고지액: 1기 줄은 4월분, 2기 줄은 10월분, 나머지는 �
   assert.equal(noticeFor(notices, "h2"), 700000);
   assert.equal(noticeFor(notices, "q1"), null);
   assert.equal(noticeFor([], "h1"), null);
+});
+
+// ── 올해 예상 매입(12/4) — 가짜 자료. 공급가액 = 총액 ÷ 1.1(비과세 카테고리는 총액). 예상 매출은 프로젝트 기준(projectProfit — 여기 아님) ──
+const buy = (date: string, total: number, extra: Partial<TaxReviewTx> = {}) =>
+  tx({ type: "매입", trans_date: date, total, category_id: "cat-mat", ...extra });
+const sell = (date: string, total: number) => tx({ type: "매출", trans_date: date, total });
+
+test("올해 예상 매입(12월): 1~11월은 장부, 12월은 지난 10개월(2~11월) 달 평균과 이번 달 장부 중 큰 쪽, 매출 줄은 안 셈", () => {
+  const rows = [
+    buy("2026-01-10", 2200000), // 1월은 평균 밖(10달 = 2~11월) — 실적엔 들어감
+    ...Array.from({ length: 10 }, (_, i) => buy(`2026-${String(i + 2).padStart(2, "0")}-05`, 1100000)),
+    buy("2026-12-02", 550000), // 이번 달 지금까지 50만 < 평균 100만 → 평균
+    sell("2026-02-10", 11000000),
+    sell("2026-12-01", 22000000),
+  ];
+  const f = purchaseForecast(rows, CATS, "2026-12-04", "2025-03-01");
+  assert.deepEqual(
+    [f.year, f.month, f.avgFrom, f.avgTo, f.avgMonths, f.past, f.rest, f.average, f.currentRecorded, f.total],
+    [2026, 12, "2026-02", "2026-11", 10, 12000000, 1000000, 1000000, 500000, 13000000]
+  );
+  // 지난 달 실적 = 월별 매출·매입 표의 1~11월 매입 공급가액 합
+  assert.equal(f.past, monthlyRows(rows, CATS).slice(0, 11).reduce((s, m) => s + m.purchaseSupply, 0));
+  // 이번 달 장부가 평균보다 크면 장부 그대로
+  const big = purchaseForecast([...rows, buy("2026-12-03", 3300000)], CATS, "2026-12-04", "2025-03-01");
+  assert.deepEqual([big.currentRecorded, big.rest, big.total], [3500000, 3500000, 15500000]);
+});
+
+test("올해 예상 매입(3월): 평균 10달은 작년 5월~올해 2월, 남은 달에 미리 적은 장부가 평균보다 크면 그 금액", () => {
+  assert.equal(forecastWindowStart("2026-03-15"), "2025-05-01");
+  const rows = [
+    buy("2025-04-20", 11000000), // 평균 밖
+    ...Array.from({ length: 8 }, (_, i) => buy(`2025-${String(i + 5).padStart(2, "0")}-03`, 110000)),
+    buy("2026-01-07", 220000),
+    buy("2026-02-07", 330000),
+    buy("2026-06-30", 1100000), // 6월에 미리 적은 100만 > 평균 13만
+  ];
+  const f = purchaseForecast(rows, CATS, "2026-03-15", "2025-04-20");
+  assert.deepEqual([f.avgFrom, f.avgTo, f.avgMonths], ["2025-05", "2026-02", 10]);
+  assert.equal(f.average, 130000); // (8 × 10만 + 20만 + 30만) ÷ 10
+  assert.equal(f.past, 500000); // 1·2월
+  assert.equal(f.currentRecorded, 0);
+  assert.equal(f.rest, 130000 * 9 + 1000000); // 3~12월 중 6월만 장부
+  assert.equal(f.total, 500000 + 130000 * 9 + 1000000);
+});
+
+test("올해 예상 매입: 앱 기록이 10달이 안 되면 첫 거래 달부터 평균(매출이 먼저여도), 기록이 없으면 장부 금액만", () => {
+  const short = purchaseForecast(
+    [sell("2026-09-20", 330000), buy("2026-10-11", 660000), buy("2026-12-01", 110000)],
+    CATS,
+    "2026-12-04",
+    "2026-09-20"
+  );
+  assert.deepEqual([short.avgFrom, short.avgTo, short.avgMonths], ["2026-09", "2026-11", 3]); // 9·11월은 매입 0원이어도 셈
+  assert.equal(short.average, 200000);
+  assert.deepEqual([short.past, short.rest, short.total], [600000, 200000, 800000]);
+  // 가장 이른 거래일을 못 받아도 거래에서 찾음 — 이번 달이 첫 거래면 평균 없음
+  const none = purchaseForecast([buy("2026-12-01", 110000)], CATS, "2026-12-04", null);
+  assert.deepEqual([none.avgFrom, none.avgTo, none.avgMonths, none.past, none.rest, none.average, none.total], [null, null, 0, 0, 100000, 0, 100000]);
+  assert.equal(purchaseForecast([], CATS, "2026-12-04", null).total, 0);
+});
+
+test("올해 예상 매입(1월): 실적 없이 1~12월 모두 예상, 평균은 작년 3~12월 / 같은 거래가 두 번 와도 한 번, 비과세는 총액, 반올림", () => {
+  assert.equal(forecastWindowStart("2027-01-02"), "2026-03-01");
+  const dup = buy("2026-12-10", 1100000);
+  const rows = [
+    dup,
+    dup, // 올해 거래 조회와 작년 거래 조회가 겹쳐도 한 번만
+    buy("2026-03-03", 1000, { category_id: "cat-pay" }), // 비과세 — 공급가액 = 총액
+    buy("2026-04-03", 1),
+  ];
+  const f = purchaseForecast(rows, CATS, "2027-01-02", "2026-01-01");
+  assert.deepEqual([f.year, f.month, f.avgFrom, f.avgTo, f.avgMonths], [2027, 1, "2026-03", "2026-12", 10]);
+  assert.equal(f.average, Math.round((1000000 + 1000 + 1) / 10)); // 1원 ÷ 1.1 → 1원
+  assert.equal(f.past, 0);
+  assert.equal(f.rest, f.average * 12);
+  assert.equal(f.total, f.rest);
+  assert.ok(Number.isInteger(f.average));
 });

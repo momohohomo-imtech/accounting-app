@@ -6,7 +6,7 @@
 
 import { transactionTotal } from "@/lib/credit";
 import { newestFirst } from "@/lib/entryOrder";
-import { isVatExemptCategory, purchaseCostOf, supplyOf, vatOf } from "@/lib/vatBasis";
+import { isVatExemptCategory, purchaseCostOf, roundWon, supplyOf, vatOf } from "@/lib/vatBasis";
 
 export type TaxReviewTx = {
   id: string;
@@ -19,6 +19,8 @@ export type TaxReviewTx = {
   payment_type: string | null;
   tax_invoice_issued: boolean | null;
   payment_group_id?: string | null;
+  /** 올해 예상 매출(프로젝트 기준 — 프로젝트 없이 등록한 매출을 더함)용 */
+  project_id?: string | null;
   /** 매입처 상세 팝업용(품목·같은 날 순서) */
   item_name?: string | null;
   created_at?: string | null;
@@ -48,11 +50,14 @@ export const monthOf = (transDate: string) => Number(transDate.slice(5, 7));
 
 function categoryLookup(categories: TaxCategory[]) {
   const byId = new Map(categories.map((c) => [c.id, c]));
-  return (t: TaxReviewTx) => (t.category_id ? byId.get(t.category_id) ?? null : null);
+  return (t: Pick<TaxReviewTx, "category_id">) => (t.category_id ? byId.get(t.category_id) ?? null : null);
 }
 
+/** 금액 계산에 쓰는 칸만(올해 예상 칸은 작년 거래를 이 칸만 읽음) */
+type AmountTx = Pick<TaxReviewTx, "type" | "sales_amount" | "sales_vat" | "purchase_amount" | "purchase_vat">;
+
 /** 부가세 계산용 줄(카테고리를 붙여 lib/vatBasis 함수에 넘김) */
-function basisRow(t: TaxReviewTx, cat: TaxCategory | null) {
+function basisRow<T extends AmountTx>(t: T, cat: TaxCategory | null) {
   return { ...t, expense_categories: cat };
 }
 
@@ -420,3 +425,96 @@ export function noticeFor(notices: { month: number; amount: number }[], periodKe
   return n ? Number(n.amount) : null;
 }
 
+// ── ⑧ 올해 예상 매입(맨 위 "예상 매출·매입" 칸의 매입) ───────────────────────────
+// 12/4 사용자 요청 "최상단에 지금 연도 예상 매입(지난 달은 매입 내역으로, 미래의 달은 지난 10개월의 달 평균 매입가를 바탕으로), 예상 매출을
+// 볼 수 있게 — 간단한 설명은 하단에 숨김으로" + 같은 날 "매입은 지난 10개월 평균이 맞지만, 매출은 프로젝트 기준"(예상 매출은 대시보드 "예상
+// 매출액"과 같은 lib/projectProfit.ts의 projectBasedProfit — 여기서 계산하지 않음). 지난 달(1월 ~ 지난달)은 장부 그대로(월별 매출·매입 표의
+// 매입 공급가액과 같은 금액), 이번 달 ~ 12월은 지난 10개월(지난달까지 다 지난 10달 — 1~10월엔 작년 달도) 달 평균. 이번 달·남은 달에 장부에
+// 이미 적은 매입이 평균보다 크면 그 금액(대시보드 고정지출 남은 달 반영과 같은 "큰 쪽" 규칙). 앱 기록이 10달이 안 되면 첫 거래가 있는 달부터
+// 평균(장사 전 달까지 0으로 나눠 평균이 작아지지 않게).
+
+export const FORECAST_AVG_MONTHS = 10;
+
+export type ForecastTx = Pick<TaxReviewTx, "id" | "trans_date" | "category_id"> & AmountTx;
+
+export type PurchaseForecast = {
+  year: number;
+  /** 이번 달(1~12) */
+  month: number;
+  /** 평균 낸 달 — 첫 달·끝 달("YYYY-MM"), 없으면 null */
+  avgFrom: string | null;
+  avgTo: string | null;
+  /** 평균 낸 달 수(0이면 지난 기록이 없어 평균 없이 장부 금액만) */
+  avgMonths: number;
+  /** 지난 달까지(1월 ~ 지난달) 장부 매입 */
+  past: number;
+  /** 이번 달 ~ 12월 예상 — 달마다 평균과 장부에 이미 적은 매입 중 큰 쪽 */
+  rest: number;
+  /** 평균 낸 달의 달 평균(원 단위 반올림) */
+  average: number;
+  /** 이번 달 지금까지 장부에 적은 매입 */
+  currentRecorded: number;
+  /** 올해 예상 = past + rest */
+  total: number;
+};
+
+const ymKey = (year: number, month: number) => `${year}-${String(month).padStart(2, "0")}`;
+
+/** year·month에서 delta달 옮긴 달 */
+function shiftYm(year: number, month: number, delta: number) {
+  const i = year * 12 + (month - 1) + delta;
+  return { year: Math.floor(i / 12), month: (i % 12) + 1 };
+}
+
+/** 평균 낼 첫 달의 1일("YYYY-MM-01") — 오늘(한국 날짜)의 10달 전 달. 1~10월이면 작년 날짜(작년 거래를 더 읽어야 함). */
+export function forecastWindowStart(today: string): string {
+  const { year, month } = shiftYm(Number(today.slice(0, 4)), Number(today.slice(5, 7)), -FORECAST_AVG_MONTHS);
+  return `${ymKey(year, month)}-01`;
+}
+
+/**
+ * 올해(오늘이 속한 해) 예상 매입(공급가액). rows = 올해 거래 + 평균 낼 달의 작년 거래(매출 줄은 건너뜀, 같은 거래가 두 번 와도 한 번만 셈),
+ * firstDate = 앱의 가장 이른 거래일(매출·매입 상관없이 — 없으면 rows에서 가장 이른 날).
+ */
+export function purchaseForecast(rows: ForecastTx[], categories: TaxCategory[], today: string, firstDate: string | null): PurchaseForecast {
+  const catOf = categoryLookup(categories);
+  const year = Number(today.slice(0, 4));
+  const month = Number(today.slice(5, 7));
+  const sums = new Map<string, number>();
+  const seen = new Set<string>();
+  let earliest: string | null = firstDate;
+  for (const t of rows) {
+    if (seen.has(t.id)) continue;
+    seen.add(t.id);
+    if (!earliest || t.trans_date < earliest) earliest = t.trans_date;
+    if (t.type === "매출") continue;
+    const key = t.trans_date.slice(0, 7);
+    sums.set(key, (sums.get(key) ?? 0) + supplyOf(basisRow(t, catOf(t))));
+  }
+  const at = (key: string) => sums.get(key) ?? 0;
+  // 평균 낼 달 — 지난달부터 10달(첫 거래 달 전은 뺌)
+  const firstKey = earliest ? earliest.slice(0, 7) : null;
+  const avgKeys: string[] = [];
+  for (let i = FORECAST_AVG_MONTHS; i >= 1; i--) {
+    const { year: y, month: m } = shiftYm(year, month, -i);
+    const key = ymKey(y, m);
+    if (firstKey && key >= firstKey) avgKeys.push(key);
+  }
+  const average = avgKeys.length ? roundWon(avgKeys.reduce((sum, key) => sum + at(key), 0) / avgKeys.length) : 0;
+  let past = 0;
+  for (let m = 1; m < month; m++) past += at(ymKey(year, m));
+  let rest = 0;
+  for (let m = month; m <= 12; m++) rest += Math.max(at(ymKey(year, m)), average);
+  return {
+    year,
+    month,
+    avgFrom: avgKeys[0] ?? null,
+    avgTo: avgKeys[avgKeys.length - 1] ?? null,
+    avgMonths: avgKeys.length,
+    past,
+    rest,
+    average,
+    currentRecorded: at(ymKey(year, month)),
+    total: past + rest,
+  };
+}
