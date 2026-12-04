@@ -420,9 +420,13 @@ export default async function TaxReviewPage({
     })();
     const restLabel = month === 12 ? "이번 달(12월)" : `이번 달(${month}월)과 남은 달(${range(month + 1, 12)})`;
     const amount = (v: number) => <span className="whitespace-nowrap tabular-nums">{formatWon(v)}</span>;
-    // 글자색은 한 가지만(색 클래스를 겹치면 빌드 순서에 따라 한쪽이 이김) — 마이너스면 빨강
-    const big = (v: number) => (
-      <dd className={`whitespace-nowrap text-lg font-semibold tabular-nums ${v < 0 ? "text-red-600" : "text-slate-900"}`}>{formatWon(v)}</dd>
+    // "예상 매출"·"예상 매입" 이름은 빨간 글씨, 금액은 예전 색 그대로(12/4 사용자 요청 "금액 말고 글씨"). 금액 글자색은 한 가지만(색 클래스를
+    // 겹치면 빌드 순서에 따라 한쪽이 이김) — 마이너스면 빨강. note는 금액 옆 작은 글씨(휴대폰에서 자리가 모자라면 다음 줄로 — 금액은 줄바꿈 안 됨)
+    const big = (v: number, note?: string) => (
+      <dd className="flex flex-wrap items-baseline gap-x-1.5">
+        <span className={`whitespace-nowrap text-lg font-semibold tabular-nums ${v < 0 ? "text-red-600" : "text-slate-900"}`}>{formatWon(v)}</span>
+        {note && <span className="text-xs text-slate-500">{note}</span>}
+      </dd>
     );
     const notes = (
       <ul className="list-disc space-y-0.5 pl-4 text-xs leading-relaxed text-slate-600">
@@ -460,13 +464,13 @@ export default async function TaxReviewPage({
         <dl className="mt-3 grid grid-cols-1 gap-3 min-[480px]:grid-cols-2">
           {expectedSales !== null && (
             <div className="rounded-lg bg-slate-50 px-3 py-2">
-              <dt className="text-xs text-slate-500">예상 매출</dt>
-              {big(expectedSales)}
+              <dt className="text-xs font-medium text-red-600">예상 매출</dt>
+              {big(expectedSales, "(변동 폭은 있을 수 있음)")}
               <dd className="text-xs text-slate-500">프로젝트 기준 — 대시보드 예상 매출액과 같음</dd>
             </div>
           )}
           <div className="rounded-lg bg-slate-50 px-3 py-2">
-            <dt className="text-xs text-slate-500">예상 매입</dt>
+            <dt className="text-xs font-medium text-red-600">예상 매입</dt>
             {big(forecast.total)}
             <dd className="text-xs text-slate-500">
               {month > 1 && (
