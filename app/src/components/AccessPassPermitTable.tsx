@@ -1,170 +1,56 @@
-import { formatPermitQuantity } from "@/lib/koreanNumber";
+import { hwaseongLayout, type HwItem } from "@/lib/hwaseongPermit";
 
-// 원청(기아 화성공장)이 요구하는 "반입/반출 확인증" 양식을 셀 단위로 그대로 재현한
-// 표. 사용자가 제공한 원본 엑셀(화성 공구 명세서.xlsx)의 셀 구성·병합·테두리·문구를
-// 그대로 옮긴 것 — 서명/인장이 필요한 칸(반입자, 전화번호, 경비실 확인자 등)은
-// 원본과 마찬가지로 빈칸으로 두고, 품명·수량 칸만 반입반출증용으로 표시된 품목으로
-// 채운다.
-const THIN = "1px solid #000";
-const MEDIUM = "2px solid #000";
-// 작성 줄 수 30개 고정(실제 품목이 더 많으면 자동으로 늘어남) — 이 줄 수 기준으로
-// 인쇄 시 usePrintFitToPage가 1페이지에 꽉 차는 한도 내에서 최대 크기로 자동
-// 축소·확정해줌.
-const ROW_COUNT = 30;
-const ROW_HEIGHT = 36;
+// 원청(기아 오토랜드 화성)의 "반입/반출 확인증(부품,공구,기타)" — 12/5 사용자가 준 스캔과 똑같은 모양(사용자 요청 "완전히 동일한 형식으로").
+// 예전엔 그 전 엑셀(화성 공구 명세서.xlsx — "KIA MOTORS / HAWSUNG PLANT", 반입자·단위 칸)로 만든 표였음.
+// 선·글자·그림 자리는 lib/hwaseongPermit.ts(스캔에서 잰 mm 값)로만 — 여기서는 SVG 하나로 그리기만 함. SVG라서:
+//  - 선은 인쇄 창의 "배경 그래픽" 설정과 상관없이 나오고(칸 배경색으로 그린 선은 그 설정을 꺼 두면 안 나옴),
+//  - 글자는 스캔의 글자 폭(textLength)에 맞춰져 글꼴이 달라도 자리·폭이 스캔과 같음.
+// 앱이 채우는 칸은 품명·반입수량만(나머지 업체명·성명·전화번호·반입사유·차종·부번·부품상태·반출수량은 손으로 — 사용자 결정 "추천대로").
+// 실제 크기(가로 약 182mm)로 그려서 인쇄하면 스캔과 같은 크기 — 품목이 34개를 넘어 줄이 늘면 인쇄 때 한 장에 맞춰 줄임(ToolChecklistDetailReport).
+const FONT = "'맑은 고딕', 'Malgun Gothic', sans-serif";
+const PT_MM = 25.4 / 72;
+/** 굵은 선이 양식 끝에서 잘리지 않게 둘레에 둔 여유(mm) */
+const PAD = 0.5;
 
-export type PermitItem = { tool_name: string; quantity: string };
+export type PermitItem = HwItem;
 
 export function AccessPassPermitTable({ items }: { items: PermitItem[] }) {
-  const rowCount = Math.max(ROW_COUNT, items.length);
-  const rows = Array.from({ length: rowCount }, (_, i) => items[i]);
-
+  const layout = hwaseongLayout(items);
+  const width = layout.width + PAD * 2;
+  const height = layout.height + PAD * 2;
   return (
-    <table
-      style={{
-        borderCollapse: "collapse",
-        width: "100%",
-        tableLayout: "fixed",
-        fontFamily: "'맑은 고딕', 'Malgun Gothic', sans-serif",
-        fontSize: 16.5,
-        color: "#000",
-      }}
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      role="img"
+      aria-label="반입/반출 확인증(부품,공구,기타)"
+      viewBox={`${-PAD} ${-PAD} ${width} ${height}`}
+      width={`${width}mm`}
+      height={`${height}mm`}
+      style={{ display: "block", background: "#fff", color: "#000", fontFamily: FONT }}
     >
-      <colgroup>
-        <col style={{ width: "11%" }} />
-        <col style={{ width: "22%" }} />
-        <col style={{ width: "11%" }} />
-        <col style={{ width: "11%" }} />
-        <col style={{ width: "22%" }} />
-        <col style={{ width: "12%" }} />
-        <col style={{ width: "11%" }} />
-      </colgroup>
-      <tbody>
-        <tr style={{ height: 36 }}>
-          <td rowSpan={2} style={{ textAlign: "center", verticalAlign: "middle" }}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/kia-logo.png" alt="KIA" style={{ width: 119, height: "auto", margin: "0 auto" }} />
-          </td>
-          <td style={{ verticalAlign: "middle", fontSize: 15 }}>KIA MOTORS</td>
-          <td
-            colSpan={5}
-            rowSpan={2}
-            style={{ borderBottom: MEDIUM, textAlign: "center", verticalAlign: "middle", fontSize: 27, fontWeight: 700 }}
-          >
-            반입 /반출 확인증(부품,공구,기타)
-          </td>
-        </tr>
-        <tr style={{ height: 36 }}>
-          <td style={{ verticalAlign: "middle", fontSize: 15 }}>HAWSUNG PLANT</td>
-        </tr>
-
-        <tr style={{ height: 39 }}>
-          <td colSpan={2} style={{ border: MEDIUM, paddingLeft: 6 }}>
-            반입자 :{" "}
-          </td>
-          <td colSpan={3} style={{ border: MEDIUM, paddingLeft: 6 }}>
-            {" "}
-            전화번호 :{" "}
-          </td>
-          <td colSpan={2} style={{ border: MEDIUM, paddingLeft: 6 }}>
-            반입 목적:{" "}
-          </td>
-        </tr>
-
-        <tr style={{ height: 36, textAlign: "center", fontWeight: 500 }}>
-          <td style={{ borderLeft: MEDIUM, borderRight: THIN, borderBottom: THIN }}>차종</td>
-          <td style={{ borderRight: THIN, borderBottom: THIN }}>품명</td>
-          <td colSpan={2} style={{ borderRight: THIN, borderBottom: THIN }}>
-            수량
-          </td>
-          <td style={{ borderRight: THIN, borderBottom: THIN }}>단위</td>
-          <td style={{ borderRight: THIN, borderBottom: THIN }}>부품상태</td>
-          <td style={{ borderRight: MEDIUM, borderBottom: THIN }}>반출수량</td>
-        </tr>
-
-        {rows.map((item, i) => {
-          const isLast = i === rowCount - 1;
-          const bottom = isLast ? MEDIUM : THIN;
-          return (
-            <tr key={i} style={{ height: ROW_HEIGHT }}>
-              <td style={{ borderLeft: MEDIUM, borderRight: THIN, borderTop: THIN, borderBottom: bottom }} />
-              <td style={{ borderRight: THIN, borderTop: THIN, borderBottom: bottom, paddingLeft: 4 }}>
-                {item?.tool_name ?? ""}
-              </td>
-              <td
-                colSpan={2}
-                style={{
-                  borderRight: THIN,
-                  borderTop: THIN,
-                  borderBottom: bottom,
-                  textAlign: "center",
-                  fontFamily: "monospace",
-                }}
-              >
-                {item ? formatPermitQuantity(item.quantity) : ""}
-              </td>
-              <td style={{ borderRight: THIN, borderTop: THIN, borderBottom: bottom, textAlign: "center" }}>
-                {item ? "EA" : ""}
-              </td>
-              <td style={{ borderRight: THIN, borderTop: THIN, borderBottom: bottom }} />
-              <td style={{ borderRight: MEDIUM, borderTop: THIN, borderBottom: bottom }} />
-            </tr>
-          );
-        })}
-
-        <tr style={{ height: 42 }}>
-          <td colSpan={7} style={{ textAlign: "center", fontWeight: 700, padding: "6px 0" }}>
-            #이 반입증은 부서{"{"}팀{"}"} 확인자 서명및 출문승인 (통제부서) 통제틸후 출문 가능함.
-          </td>
-        </tr>
-
-        {/* 아래 두 인증란(반입 확인 / 물품 미해당 확인)과 그 오른쪽의 반입확인(경비실)·
-            출문승인(통제부서) 칸은 원본처럼 총 7행(37~43행에 해당)에 걸쳐 있음. */}
-        <tr style={{ height: 39 }}>
-          <td colSpan={4} style={{ borderTop: THIN, borderLeft: THIN, paddingLeft: 4 }}>
-            상기물품이 화성공장으로 반입됨을 확인함
-          </td>
-          <td rowSpan={7} style={{ border: THIN, textAlign: "center", verticalAlign: "middle" }}>
-            반입확인(경비실)
-          </td>
-          <td colSpan={2} style={{ borderTop: THIN, borderLeft: THIN, borderRight: THIN, textAlign: "center", verticalAlign: "middle" }}>
-            출문승인(통제부서)
-          </td>
-        </tr>
-        <tr style={{ height: 33 }}>
-          <td style={{ borderLeft: THIN }} />
-          <td />
-          <td style={{ textAlign: "center" }}>월</td>
-          <td style={{ borderRight: THIN, textAlign: "center" }}>일</td>
-          <td colSpan={2} rowSpan={6} style={{ border: THIN }} />
-        </tr>
-        <tr style={{ height: 39 }}>
-          <td colSpan={4} style={{ borderLeft: THIN, borderRight: THIN, borderBottom: THIN, textAlign: "center" }}>
-            경비실 확인자: &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; (서명)
-          </td>
-        </tr>
-        <tr style={{ height: 39 }}>
-          <td colSpan={4} style={{ borderTop: THIN, borderLeft: THIN, paddingLeft: 4 }}>
-            상기물품은 화성공장 물품이아님을 확인함
-          </td>
-        </tr>
-        <tr style={{ height: 33 }}>
-          <td style={{ borderLeft: THIN }} />
-          <td />
-          <td style={{ textAlign: "center" }}>월</td>
-          <td style={{ borderRight: THIN, textAlign: "center" }}>일</td>
-        </tr>
-        <tr style={{ height: 39 }}>
-          <td colSpan={4} style={{ borderLeft: THIN, borderRight: THIN, textAlign: "center" }}>
-            부서(팀)명: &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
-          </td>
-        </tr>
-        <tr style={{ height: 39 }}>
-          <td colSpan={4} style={{ borderLeft: THIN, borderRight: THIN, borderBottom: THIN, textAlign: "center" }}>
-            부서(팀) 확인자: &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; (인)
-          </td>
-        </tr>
-      </tbody>
-    </table>
+      {layout.lines.map((l, i) => (
+        <line key={`l${i}`} x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} stroke="#000" strokeWidth={l.w} />
+      ))}
+      {layout.images.map((img, i) => (
+        <image key={`i${i}`} href={img.href} x={img.x} y={img.y} width={img.w} height={img.h} data-alt={img.alt}>
+          <title>{img.alt}</title>
+        </image>
+      ))}
+      {layout.texts.map((t, i) => (
+        <text
+          key={`t${i}`}
+          x={t.x}
+          y={t.y}
+          fontSize={t.size * PT_MM}
+          fontWeight={t.bold ? 700 : 400}
+          textAnchor={t.anchor === "middle" ? "middle" : "start"}
+          dominantBaseline="central"
+          fill="#000"
+          {...(t.fit ? { textLength: t.fit, lengthAdjust: "spacingAndGlyphs" } : {})}
+        >
+          {t.text}
+        </text>
+      ))}
+    </svg>
   );
 }

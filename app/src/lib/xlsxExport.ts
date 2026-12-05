@@ -4,7 +4,7 @@ import type { MonthCell } from "@/lib/calendar";
 import { WEEKDAY_LABELS } from "@/lib/calendar";
 import { workLogColorExcelArgb } from "@/lib/workLogColors";
 import { siteColorExcelArgb } from "@/lib/siteColor";
-import { formatPermitQuantity } from "@/lib/koreanNumber";
+import { HW_DOING_LOGO, HW_KIA_LOGO, hwaseongXlsxSpec, type HwItem } from "@/lib/hwaseongPermit";
 import { safeSheetName } from "@/lib/sheetName";
 import {
   formatAmount,
@@ -423,197 +423,81 @@ export async function downloadToolChecklistXlsx(
   triggerDownload(await wb.xlsx.writeBuffer(), filename);
 }
 
-// 원청(기아 화성공장)이 요구하는 "반입/반출 확인증" 양식을 셀 단위로 그대로 재현.
-// 사용자가 제공한 원본 엑셀(화성 공구 명세서.xlsx)의 셀 값·병합·테두리·문구를 그대로
-// 옮긴 것 — 서명/인장이 필요한 칸은 원본처럼 빈칸으로 두고, 품명·수량 칸만 채운다.
-function boxBorder(ws: ExcelJS.Worksheet, range: string, style: "thin" | "medium") {
-  const border: ExcelJS.Border = { style, color: { argb: "FF000000" } };
-  const [startRef, endRef] = range.split(":");
-  const start = ws.getCell(startRef).fullAddress;
-  const end = ws.getCell(endRef ?? startRef).fullAddress;
-  for (let r = start.row; r <= end.row; r++) {
-    for (let c = start.col; c <= end.col; c++) {
-      const cell = ws.getCell(r, c);
-      const next = { ...cell.border } as ExcelJS.Borders;
-      if (r === start.row) next.top = border;
-      if (r === end.row) next.bottom = border;
-      if (c === start.col) next.left = border;
-      if (c === end.col) next.right = border;
-      cell.border = next;
-    }
-  }
-}
+// 원청(기아 오토랜드 화성)의 "반입/반출 확인증(부품,공구,기타)" — 12/5 사용자가 준 스캔과 같은 새 양식(화면·인쇄 SVG와 같은 값).
+// 칸 격자·선·글자·로고 자리는 lib/hwaseongPermit.ts의 hwaseongXlsxSpec으로만 — 여기서는 엑셀에 옮겨 쓰기만 함.
+// 앱이 채우는 칸은 품명·반입수량만, 나머지는 빈칸(합쳐 둔 칸이라 엑셀에서 바로 적을 수 있음). 인쇄는 A4 세로 실제 크기(34줄 넘으면 한 장에 맞춰 줄임).
+/** 엑셀 열 너비 1 = 기본 글꼴(Calibri 11)의 숫자 폭 7px(96dpi) — mm를 그대로 옮기려고 */
+const XLSX_PX_PER_WIDTH = 7;
+const PX_PER_MM = 96 / 25.4;
+const EMU_PER_MM = 36000;
 
-export async function downloadAccessPassFormXlsx(
-  filename: string,
-  items: { tool_name: string; quantity: string }[]
-) {
+export function buildAccessPassWorkbook(items: HwItem[], logos: Partial<Record<string, ArrayBuffer>> = {}) {
+  const spec = hwaseongXlsxSpec(items);
   const wb = new ExcelJS.Workbook();
-  const ws = wb.addWorksheet("반입반출확인증");
+  const ws = wb.addWorksheet("반입반출확인증", { views: [{ showGridLines: false }] });
   const FONT = "맑은 고딕";
-  ws.properties.defaultRowHeight = 16.5;
-
+  spec.colMm.forEach((mm, i) => {
+    ws.getColumn(i + 1).width = (mm * PX_PER_MM) / XLSX_PX_PER_WIDTH;
+  });
+  spec.rowMm.forEach((mm, i) => {
+    ws.getRow(i + 1).height = (mm * 72) / 25.4;
+  });
+  for (const c of spec.cells) {
+    if (c.toCol || c.toRow) ws.mergeCells(c.row, c.col, c.toRow ?? c.row, c.toCol ?? c.col);
+    const cell = ws.getCell(c.row, c.col);
+    if (c.text) cell.value = c.text;
+    cell.font = { name: FONT, size: c.size, ...(c.bold ? { bold: true } : {}) };
+    cell.alignment = { horizontal: c.align, vertical: c.valign, ...(c.shrink ? { shrinkToFit: true } : {}) };
+  }
+  // 선 — 합친 칸은 엑셀이 칸 모양을 같이 써서 테두리가 합쳐짐(바깥 둘레만 보임). 같은 칸 같은 쪽에 굵기가 둘이면 굵은 쪽.
+  for (const e of spec.edges) {
+    const cell = ws.getCell(e.row, e.col);
+    if (e.style === "thin" && cell.border?.[e.side]?.style === "medium") continue;
+    cell.border = { ...cell.border, [e.side]: { style: e.style, color: { argb: "FF000000" } } };
+  }
+  for (const img of spec.images) {
+    const buffer = logos[img.href];
+    if (!buffer) continue; // 로고를 못 불러와도 양식은 그대로
+    const imageId = wb.addImage({ buffer, extension: "png" });
+    ws.addImage(imageId, {
+      // 칸 + mm 거리(EMU)로 — 분수 칸(col: 3.5)은 ExcelJS가 칸 너비를 엉뚱하게 셈
+      tl: {
+        nativeCol: img.col,
+        nativeColOff: Math.round(img.offXMm * EMU_PER_MM),
+        nativeRow: img.row,
+        nativeRowOff: Math.round(img.offYMm * EMU_PER_MM),
+      } as unknown as { col: number; row: number },
+      ext: { width: img.wMm * PX_PER_MM, height: img.hMm * PX_PER_MM },
+    });
+  }
   ws.pageSetup = {
     paperSize: 9, // A4
     orientation: "portrait",
+    // 34줄이면 실제 크기(스캔과 같은 자리), 품목이 많아 줄이 늘면 한 장에 맞춰 줄임 — 크게 늘리지는 않음
     fitToPage: true,
     fitToWidth: 1,
     fitToHeight: 1,
-    margins: { left: 0.7, right: 0.7, top: 0.75, bottom: 0.75, header: 0.3, footer: 0.3 },
+    horizontalCentered: true,
+    // 위 14.5mm — 스캔에서 양식 맨 위(KIA 로고)가 종이 위 끝에서 떨어진 거리
+    margins: { left: 0.39, right: 0.39, top: 0.57, bottom: 0.39, header: 0, footer: 0 },
+    printArea: `A1:${ws.getColumn(spec.colMm.length).letter}${spec.rowMm.length}`,
   };
+  return wb;
+}
 
-  ws.columns = [
-    { width: 8.43 },
-    { width: 16 },
-    { width: 8.43 },
-    { width: 8.43 },
-    { width: 16 },
-    { width: 8.43 },
-    { width: 8.43 },
-  ];
-  ws.getRow(1).height = 24.75;
-  ws.getRow(2).height = 25.9;
-  ws.getRow(3).height = 25.9;
-
-  ws.mergeCells("C1:G2");
-  ws.getCell("B1").value = "KIA MOTORS";
-  ws.getCell("B1").font = { name: FONT, size: 16.5 };
-  ws.getCell("B1").alignment = { vertical: "middle" };
-  ws.getCell("B2").value = "HAWSUNG PLANT";
-  ws.getCell("B2").font = { name: FONT, size: 16.5 };
-  ws.getCell("B2").alignment = { vertical: "middle" };
-  const titleCell = ws.getCell("C1");
-  titleCell.value = "반입 /반출 확인증(부품,공구,기타)";
-  titleCell.font = { name: FONT, size: 24, bold: true };
-  titleCell.alignment = { horizontal: "center", vertical: "middle" };
-  titleCell.border = { bottom: { style: "medium", color: { argb: "FF000000" } } };
-
-  try {
-    const res = await fetch("/kia-logo.png");
-    const buffer = await res.arrayBuffer();
-    const imageId = wb.addImage({ buffer, extension: "png" });
-    ws.addImage(imageId, { tl: { col: 0.15, row: 0.05 }, ext: { width: 162, height: 106 } });
-  } catch {
-    // 로고 이미지를 못 불러와도 나머지 양식은 그대로 다운로드되게 둠.
-  }
-
-  const infoRow: [string, string][] = [
-    ["A3:B3", "반입자 : "],
-    ["C3:E3", " 전화번호 : "],
-    ["F3:G3", "반입 목적: "],
-  ];
-  for (const [range, text] of infoRow) {
-    ws.mergeCells(range);
-    const cell = ws.getCell(range.split(":")[0]);
-    cell.value = text;
-    cell.font = { name: FONT, size: 16.5 };
-    cell.alignment = { horizontal: "left", vertical: "middle" };
-    boxBorder(ws, range, "medium");
-  }
-
-  const headers: [string, string][] = [
-    ["A4", "차종"],
-    ["B4", "품명"],
-    ["C4:D4", "수량"],
-    ["E4", "단위"],
-    ["F4", "부품상태"],
-    ["G4", "반출수량"],
-  ];
-  for (const [range, text] of headers) {
-    if (range.includes(":")) ws.mergeCells(range);
-    const cell = ws.getCell(range.split(":")[0]);
-    cell.value = text;
-    cell.font = { name: FONT, size: 16.5 };
-    cell.alignment = { horizontal: "center", vertical: "middle" };
-  }
-
-  // 작성 줄 수 30개 고정(실제 품목이 더 많으면 Math.max로 자동으로 늘어남) —
-  // 워크시트의 fitToPage 설정이 1페이지에 맞게 알아서 축소해줌.
-  const ROW_COUNT = 30;
-  const rowCount = Math.max(ROW_COUNT, items.length);
-  for (let i = 0; i < rowCount; i++) {
-    const r = 5 + i;
-    const item = items[i];
-    ws.getRow(r).height = 27;
-    ws.mergeCells(`C${r}:D${r}`);
-    const nameCell = ws.getCell(`B${r}`);
-    nameCell.value = item?.tool_name ?? "";
-    nameCell.font = { name: FONT, size: 16.5 };
-    const qtyCell = ws.getCell(`C${r}`);
-    qtyCell.value = item ? formatPermitQuantity(item.quantity) : "";
-    qtyCell.font = { name: FONT, size: 16.5 };
-    qtyCell.alignment = { horizontal: "center" };
-    const unitCell = ws.getCell(`E${r}`);
-    unitCell.value = item ? "EA" : "";
-    unitCell.alignment = { horizontal: "center" };
-    for (let c = 1; c <= 7; c++) ws.getCell(r, c).font = { name: FONT, size: 16.5 };
-  }
-  // 표 안쪽 가로줄(행 사이)과 세로줄(열 사이), 바깥 굵은 테두리.
-  for (let r = 5; r <= 4 + rowCount; r++) {
-    for (let c = 1; c <= 7; c++) {
-      const cell = ws.getCell(r, c);
-      cell.border = { ...cell.border, top: { style: "thin", color: { argb: "FF000000" } } };
-    }
-  }
-  for (let r = 4; r <= 4 + rowCount; r++) {
-    for (const c of [1, 2, 4, 5, 6]) {
-      const cell = ws.getCell(r, c);
-      cell.border = { ...cell.border, right: { style: "thin", color: { argb: "FF000000" } } };
-    }
-  }
-  boxBorder(ws, `A4:G${4 + rowCount}`, "medium");
-
-  const noteRow = 5 + rowCount;
-  ws.mergeCells(`A${noteRow}:G${noteRow}`);
-  const noteCell = ws.getCell(`A${noteRow}`);
-  noteCell.value = "#이 반입증은 부서{팀} 확인자 서명및 출문승인 (통제부서) 통제틸후 출문 가능함.";
-  noteCell.font = { name: FONT, size: 16.5, bold: true };
-  noteCell.alignment = { horizontal: "center", vertical: "middle" };
-
-  const r1 = noteRow + 1; // "상기물품이 화성공장으로 반입됨을 확인함"
-  const r2 = r1 + 1; // 월/일
-  const r3 = r2 + 1; // 경비실 확인자
-  const r4 = r3 + 1; // "상기물품은 화성공장 물품이아님을 확인함"
-  const r5 = r4 + 1; // 월/일
-  const r6 = r5 + 1; // 부서(팀)명
-  const r7 = r6 + 1; // 부서(팀) 확인자
-
-  ws.getCell(`A${r1}`).value = "상기물품이 화성공장으로 반입됨을 확인함";
-  ws.getCell(`C${r2}`).value = "월";
-  ws.getCell(`D${r2}`).value = "일";
-  ws.mergeCells(`A${r3}:D${r3}`);
-  ws.getCell(`A${r3}`).value = "경비실 확인자:                                (서명)";
-  ws.getCell(`A${r4}`).value = "상기물품은 화성공장 물품이아님을 확인함";
-  ws.getCell(`C${r5}`).value = "월";
-  ws.getCell(`D${r5}`).value = "일";
-  ws.mergeCells(`A${r6}:D${r6}`);
-  ws.getCell(`A${r6}`).value = "부서(팀)명:                            ";
-  ws.mergeCells(`A${r7}:D${r7}`);
-  ws.getCell(`A${r7}`).value = "부서(팀) 확인자:                              (인)";
-
-  ws.mergeCells(`E${r1}:E${r7}`);
-  ws.getCell(`E${r1}`).value = "반입확인(경비실)";
-  ws.mergeCells(`F${r1}:G${r1}`);
-  ws.getCell(`F${r1}`).value = "출문승인(통제부서)";
-  ws.mergeCells(`F${r2}:G${r7}`);
-
-  for (let r = r1; r <= r7; r++) {
-    ws.getRow(r).height = r === r2 || r === r5 ? 25 : 29;
-    for (let c = 1; c <= 7; c++) {
-      const cell = ws.getCell(r, c);
-      cell.font = { name: FONT, size: 16.5 };
-      if (c === 1) cell.alignment = { horizontal: r === r3 || r === r6 || r === r7 ? "center" : "left", vertical: "middle" };
-      else cell.alignment = { horizontal: "center", vertical: "middle" };
-    }
-  }
-
-  boxBorder(ws, `A${r1}:D${r3}`, "thin");
-  boxBorder(ws, `A${r4}:D${r7}`, "thin");
-  boxBorder(ws, `E${r1}:E${r7}`, "thin");
-  boxBorder(ws, `F${r1}:G${r1}`, "thin");
-  boxBorder(ws, `F${r2}:G${r7}`, "thin");
-
-  triggerDownload(await wb.xlsx.writeBuffer(), filename);
+export async function downloadAccessPassFormXlsx(filename: string, items: HwItem[]) {
+  const logos: Record<string, ArrayBuffer> = {};
+  await Promise.all(
+    [HW_KIA_LOGO, HW_DOING_LOGO].map(async (href) => {
+      try {
+        const res = await fetch(href);
+        if (res.ok) logos[href] = await res.arrayBuffer();
+      } catch {
+        // 로고를 못 불러와도 나머지 양식은 그대로 받게 둠
+      }
+    })
+  );
+  triggerDownload(await buildAccessPassWorkbook(items, logos).xlsx.writeBuffer(), filename);
 }
 
 export async function downloadAccessListXlsx(

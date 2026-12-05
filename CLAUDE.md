@@ -226,7 +226,7 @@
   정리(`backupRetention`), 제미나이 호출·오류 안내(`gemini`), 대표자 보험료 요율(`ownerSocialInsurance`), 통장 잔액 맞추기(`bankReconcile`),
   해 잠금 불러오기(`yearLock`), 오래된 외상매출금(`receivableAging`), 이번 달 신고·납부 일정(`annualTasks`), 홈택스 세금계산서
   대조(`hometaxReconcile`), 프로젝트 번호 순서(`projectCode`), 프로젝트 목록 상태 체크 저장(`projectStatusFilter`), 팝업 ESC 순서(`escapeStack`), 팝업 닫기 기록(`popupNavigation`), 메모 저장 확인(`unsavedChanges` — 떠나는 링크 판단·뒤로가기 되돌리기), 메모 한 장 엑셀(`memoExport`), 공사 작업 순서
-  일정·예상(`workSequence`)·모아 보기(`workSequenceOverview`)·연도·현장 필터(`workSequenceFilter`), 고정지출 달 평균(`fixedExpense`), 고정지출 자동 등록 결제일·이번 달 상태·은행 겹침(`recurringExpense`), 자동 백업 실행 기록(`autoBackupStatus`), 저장 호출 실패 안내·자동으로 다시 보내기(`actionError`), 연결 끊김에 두 번 저장 막기(`idempotentSave`), 엑셀 장 이름 다듬기(`sheetName` — 거래처 이름에 "/" 등이 있으면 엑셀 받기가 아무 말 없이 안 됐음, `xlsxExport`가 모든 장에), 매입매출 위 반기 세금계산서(`taxInvoiceSummary`), 거래처별 이전 품목(`clientItemHistory`), 세무사 열람·올해 예상 매입(`taxReview`)·세무사 계정 대행구매 합계(`projectTxLoad`), 사업 첫해(`businessYear`), 중간 업체 수수료(`intermediaryFee`), 공구명세서 이름 [ ] 메모(`toolNameNote`), 같은 날 순서·한 번에 넣는 줄의 등록 시각·넣은 순서 id(`entryOrder`), 매입매출 등록 여러 날짜(`multiDate`), 등록 품목 줄마다 프로젝트·카테고리·결제수단(`transactionLines`), 목록 기본 순서(`listOrder`),
+  일정·예상(`workSequence`)·모아 보기(`workSequenceOverview`)·연도·현장 필터(`workSequenceFilter`), 고정지출 달 평균(`fixedExpense`), 고정지출 자동 등록 결제일·이번 달 상태·은행 겹침(`recurringExpense`), 자동 백업 실행 기록(`autoBackupStatus`), 저장 호출 실패 안내·자동으로 다시 보내기(`actionError`), 연결 끊김에 두 번 저장 막기(`idempotentSave`), 엑셀 장 이름 다듬기(`sheetName` — 거래처 이름에 "/" 등이 있으면 엑셀 받기가 아무 말 없이 안 됐음, `xlsxExport`가 모든 장에), 매입매출 위 반기 세금계산서(`taxInvoiceSummary`), 거래처별 이전 품목(`clientItemHistory`), 세무사 열람·올해 예상 매입(`taxReview`)·세무사 계정 대행구매 합계(`projectTxLoad`), 사업 첫해(`businessYear`), 중간 업체 수수료(`intermediaryFee`), 공구명세서 이름 [ ] 메모(`toolNameNote`), 화성 반입반출증 양식 자리·엑셀 칸·선(`hwaseongPermit`), 같은 날 순서·한 번에 넣는 줄의 등록 시각·넣은 순서 id(`entryOrder`), 매입매출 등록 여러 날짜(`multiDate`), 등록 품목 줄마다 프로젝트·카테고리·결제수단(`transactionLines`), 목록 기본 순서(`listOrder`),
   매입매출장 글자 검색(`ledgerSearch`), SQL 실행 상태(`sqlStatus`), 파일 저장 공간(`storageUsage`), 메모장 구분(`memoCategories`), 거래 일괄
   변경 나눠 바꾸기(`bulkUpdate`)·일괄 변경 칸(`transactionBulkEdit`), 챙길 거래 창(`transactionWatch`)·수정 팝업 주소(`ledgerLinks`), 은행 → 장부 올리기·등록 취소 판단(`bankLedger`), 크론 비밀값 비교(`cronAuth`), 로그인 안내 문구(`loginError`), 일용직 사용내역서 소계 묶음·N일째(`dailyWorkerStatement`), 일용직 사용내역 고르기·사용내역 비교(`dailyWorkerCompare`), 할 일 달력 날짜·순서·순서 바꾸기·지난 일·대시보드 할 일 창·1순위 정렬·113 전(`todos`), 반복 할 일 날짜·만들 몫·예정·고친 뒤·해 넘김·1순위 입력(`todoRules`)·한 번에 만들기·그날 맨 아래·112 전·1순위 반복(`todoRuleLoad`), 한국 날짜·1월 1일 새벽(`kstDate`)의 검사가
   `app/src/lib/__tests__/`에 있음. 별도 라이브러리 없이
@@ -472,10 +472,18 @@
   A4 한 장에 두 양식이 딱 맞음). "업체(부서)" 칸은 기본 빈칸(11/5 사용자 요청 "기본 빈칸으로") — 양식 위 고르는 칸(인쇄 안 됨)에서 견적서
   공급자 목록(`company_profiles`, 089 SQL)의 우리 회사 상호를 고르면 모든 장에 채움(처음엔 기본 공급자를 바로 넣었다가 사용자 요청으로 바꿈),
   공급자가 없거나 못 불러오면 고르는 칸 없이 빈칸.
-  화성 양식(`AccessPassPermitTable`)엔 업체 칸이 없음. 화성 반입반출증 인쇄 크기(12/4 사용자 요청 "106%로 하니 좋네요 기본 106%로"):
-  양식 표만 인쇄 칸 폭(190mm)에 놓고 재서 표 높이 272mm로(`KIA_PRINT_HEIGHT_MM` — `usePrintFitToPage`의 `measureWidthMm`) = 예전 인쇄
-  창 106%와 같은 크기, 인쇄 창은 기본값(100%) 그대로(106%로 두면 두 장). 예전엔 화면에만 보이는 머리 줄까지 재서 표가 약 256mm로 작았고,
-  휴대폰은 칸 글자가 줄바꿈돼 더 작았음.
+- **화성 반입반출증**(`AccessPassPermitTable`)은 원청이 준 스캔("반입/반출 확인증(부품,공구,기타)", 기아 오토랜드 화성)과 똑같이(12/5 사용자
+  요청 "완전히 동일한 형식으로" → "추천대로" — 예전 엑셀로 만든 "KIA MOTORS/HAWSUNG PLANT"·반입자·단위(EA) 양식을 바꿈, DB 변경 없음):
+  선·글자·로고 자리는 스캔에서 잰 mm 값(기울어짐 고침)으로만 — `lib/hwaseongPermit.ts`의 `hwaseongLayout`, SVG 하나로 그림(선은 인쇄 창 "배경
+  그래픽"을 꺼도 나오고, 글자는 스캔 글자 폭(`textLength`)에 맞춰 글꼴이 달라도 자리가 같음. 칸 배경색으로 선을 그리지 말 것). 앱이 채우는 칸은
+  품명([ ] 메모 뺌)·반입수량("# 둘 #")만, 업체명·성명·전화번호·반입사유·차종·부번·부품상태·반출수량은 손으로, 스캔의 흐린 "한글기재" 안내 글자는
+  뺌, 34줄(품목이 많으면 줄을 늘리고 인쇄 때 한 장에 맞춰 줄임). 인쇄는 실제 크기 1:1(가로 약 182mm, 인쇄 창은 기본값 100% — 12/4의 "기본 106%"는
+  예전 양식 얘기라 없앰), 한 장 맞춤 기준 `KIA_PRINT_HEIGHT_MM` 273 = A4 인쇄 칸 277 − 인쇄 때만 띄우는 위 4mm(`usePrintFitToPage`는 인쇄 직전 화면
+  배치로 재서 `print:` 여백을 모름 — 277이면 35줄에서 바닥글이 잘렸음). 엑셀(`downloadAccessPassFormXlsx` → `buildAccessPassWorkbook`)도 같은 값으로
+  (`hwaseongXlsxSpec` — 세 곳의 세로선 자리를 합친 15칸 A~O, SVG 선을 그대로 칸 테두리로(굵은 선 medium), 빈칸도 양식대로 합쳐 둠, 칸 안 글자
+  자리는 앞 빈칸, 열 너비 = mm × 96/25.4 ÷ 7(ExcelJS 기본 글꼴 Calibri 숫자 폭 7px), 로고는 칸 + mm(EMU) 고정점 — ExcelJS의 분수 칸 위치는 칸
+  너비를 엉뚱하게 셈, A4 세로·한 장 맞춤·가운데·격자 숨김). 원청 양식이 바뀌면 새 스캔에서 선·글자 자리를 다시 잼(스캔과 선 차이 0.6mm 안으로
+  맞춤). 화성 양식엔 업체(부서) 칸이 없음(동희만).
 - **공사 작업 순서**(공사 관리 탭, 098 SQL `work_sequences`·`work_sequence_steps`, 11/2 사용자 결정): 순서표 = 프로젝트·제목·단위(순서표마다
   일 또는 시간)·시작일(시간이면 시작 시각), 단계 = 순번(숫자를 고치면 그 줄이 내용째 이동 — 공용 `SeqInput`)·작업 내용·세부 설명·
   주의사항·기간·앞 작업과 겹침·완료·완료일. 단계 날짜는 저장하지 않고 `lib/workSequence.ts`로만 계산(시작 = 앞 단계 끝 − 겹침, 겹침은 앞

@@ -18,9 +18,8 @@ import { useEffect, useRef } from "react";
 // 있으면 전체 내용을 무조건 1페이지 높이로 욱여넣으려 하므로, 의도한 페이지 나눔을
 // 깨버린다.
 // maxScale: 늘 이 배율 이하로 인쇄(엑셀이 저장해 둔 인쇄 배율을 그대로 쓰는 양식 — 출입신청서 89%), 넘치면 그보다 더 줄임.
-// measureWidthMm: 높이를 인쇄 칸 폭(mm)으로 놓고 잼 — 화면이 좁으면(휴대폰) 글자가 줄바꿈돼 화면 높이가 인쇄 때보다 커서 쓸데없이
-// 작게 인쇄됐음(화성 반입반출증, 12/4). 잰 뒤 바로 원래 폭으로 되돌림(화면에 그려지기 전이라 보이지 않음).
-export function usePrintFitToPage<T extends HTMLElement>(pageHeightMm = 270, disabled = false, maxScale = 1, measureWidthMm?: number) {
+// 높이는 인쇄 직전(아직 화면 배치)에 잼 — 인쇄 때만 붙는 여백(print:pt-…)은 들어가지 않으니 그만큼 뺀 높이를 넘길 것(화성 반입반출증).
+export function usePrintFitToPage<T extends HTMLElement>(pageHeightMm = 270, disabled = false, maxScale = 1) {
   const ref = useRef<T | null>(null);
 
   useEffect(() => {
@@ -31,9 +30,7 @@ export function usePrintFitToPage<T extends HTMLElement>(pageHeightMm = 270, dis
       if (!el) return;
       el.style.removeProperty("zoom");
       const pageHeightPx = (pageHeightMm / 25.4) * 96;
-      if (measureWidthMm) el.style.setProperty("width", `${measureWidthMm}mm`);
       const contentHeight = el.scrollHeight;
-      if (measureWidthMm) el.style.removeProperty("width");
       const scale = Math.min(maxScale, pageHeightPx / contentHeight);
       if (scale < 1) el.style.setProperty("zoom", String(scale));
     }
@@ -53,7 +50,7 @@ export function usePrintFitToPage<T extends HTMLElement>(pageHeightMm = 270, dis
       // — 이펙트가 재실행/언마운트될 때마다 항상 같이 지워서 이 잔존 배율을 없앰.
       el.style.removeProperty("zoom");
     };
-  }, [pageHeightMm, disabled, maxScale, measureWidthMm]);
+  }, [pageHeightMm, disabled, maxScale]);
 
   return ref;
 }
