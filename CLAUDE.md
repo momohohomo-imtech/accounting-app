@@ -226,7 +226,7 @@
   정리(`backupRetention`), 제미나이 호출·오류 안내(`gemini`), 대표자 보험료 요율(`ownerSocialInsurance`), 통장 잔액 맞추기(`bankReconcile`),
   해 잠금 불러오기(`yearLock`), 오래된 외상매출금(`receivableAging`), 이번 달 신고·납부 일정(`annualTasks`), 홈택스 세금계산서
   대조(`hometaxReconcile`), 프로젝트 번호 순서(`projectCode`), 프로젝트 목록 상태 체크 저장(`projectStatusFilter`), 팝업 ESC 순서(`escapeStack`), 팝업 닫기 기록(`popupNavigation`), 메모 저장 확인(`unsavedChanges` — 떠나는 링크 판단·뒤로가기 되돌리기), 메모 한 장 엑셀(`memoExport`), 공사 작업 순서
-  일정·예상(`workSequence`)·모아 보기(`workSequenceOverview`)·연도·현장 필터(`workSequenceFilter`), 고정지출 달 평균(`fixedExpense`), 고정지출 자동 등록 결제일·이번 달 상태·은행 겹침(`recurringExpense`), 자동 백업 실행 기록(`autoBackupStatus`), 저장 호출 실패 안내·자동으로 다시 보내기(`actionError`), 연결 끊김에 두 번 저장 막기(`idempotentSave`), 엑셀 장 이름 다듬기(`sheetName` — 거래처 이름에 "/" 등이 있으면 엑셀 받기가 아무 말 없이 안 됐음, `xlsxExport`가 모든 장에), 매입매출 위 반기 세금계산서(`taxInvoiceSummary`), 거래처별 이전 품목(`clientItemHistory`), 세무사 열람·올해 예상 매입(`taxReview`)·세무사 계정 대행구매 합계(`projectTxLoad`), 사업 첫해(`businessYear`), 중간 업체 수수료(`intermediaryFee`), 공구명세서 이름 [ ] 메모(`toolNameNote`), 화성 반입반출증 양식 자리·엑셀 칸·선(`hwaseongPermit`), 같은 날 순서·한 번에 넣는 줄의 등록 시각·넣은 순서 id(`entryOrder`), 매입매출 등록 여러 날짜(`multiDate`), 등록 품목 줄마다 프로젝트·카테고리·결제수단(`transactionLines`), 목록 기본 순서(`listOrder`),
+  일정·예상(`workSequence`)·모아 보기(`workSequenceOverview`)·연도·현장 필터(`workSequenceFilter`), 고정지출 달 평균(`fixedExpense`), 고정지출 자동 등록 결제일·이번 달 상태·은행 겹침(`recurringExpense`), 자동 백업 실행 기록(`autoBackupStatus`), 저장 호출 실패 안내·자동으로 다시 보내기(`actionError`), 연결 끊김에 두 번 저장 막기(`idempotentSave`), 엑셀 장 이름 다듬기(`sheetName` — 거래처 이름에 "/" 등이 있으면 엑셀 받기가 아무 말 없이 안 됐음, `xlsxExport`가 모든 장에), 매입매출 위 반기 세금계산서(`taxInvoiceSummary`), 거래처별 이전 품목(`clientItemHistory`), 세무사 열람·올해 예상 매입(`taxReview`)·세무사 계정 대행구매 합계(`projectTxLoad`), 사업 첫해(`businessYear`), 중간 업체 수수료(`intermediaryFee`), 공구명세서 이름 [ ] 메모(`toolNameNote`), 공구명세서 합쳐서 새로 작성(`toolChecklistMerge`), 화성 반입반출증 양식 자리·엑셀 칸·선(`hwaseongPermit`), 같은 날 순서·한 번에 넣는 줄의 등록 시각·넣은 순서 id(`entryOrder`), 매입매출 등록 여러 날짜(`multiDate`), 등록 품목 줄마다 프로젝트·카테고리·결제수단(`transactionLines`), 목록 기본 순서(`listOrder`),
   매입매출장 글자 검색(`ledgerSearch`), 은행 거래 검색·금액 낱말·연·월별 색인·주소(`bankSearch`), 찾은 글자 강조(`searchHighlight`), SQL 실행 상태(`sqlStatus`), 파일 저장 공간(`storageUsage`), 메모장 구분(`memoCategories`), 거래 일괄
   변경 나눠 바꾸기(`bulkUpdate`)·일괄 변경 칸(`transactionBulkEdit`), 챙길 거래 창(`transactionWatch`)·수정 팝업 주소(`ledgerLinks`), 은행 → 장부 올리기·등록 취소 판단(`bankLedger`), 크론 비밀값 비교(`cronAuth`), 로그인 안내 문구(`loginError`), 일용직 사용내역서 소계 묶음·N일째(`dailyWorkerStatement`), 일용직 사용내역 고르기·사용내역 비교(`dailyWorkerCompare`), 할 일 달력 날짜·순서·순서 바꾸기·지난 일·대시보드 할 일 창·1순위 정렬·113 전(`todos`), 반복 할 일 날짜·만들 몫·예정·고친 뒤·해 넘김·1순위 입력(`todoRules`)·한 번에 만들기·그날 맨 아래·112 전·1순위 반복(`todoRuleLoad`), 한국 날짜·1월 1일 새벽(`kstDate`)의 검사가
   `app/src/lib/__tests__/`에 있음. 별도 라이브러리 없이
@@ -474,6 +474,11 @@
   마스터 이름의 [ ]도 같은 규칙). 반입반출증에 공구 이름을 새로 쓰는 곳도 `printToolName`을 거칠 것. 작성 화면 맨 위에 안내 한 줄.
   작성·수정 화면 이름칸은 빈 [ ]가 기본(11/5 사용자 요청 "모든 항에 [ ] 기본 배치" — 공구는 "이름 [ ]", 임의 추가는 " [ ]"이고 누르면 글자
   자리가 맨 앞, `withEmptyBracket`). 안에 적은 게 없는 [ ]는 저장·요약 표시 때 빠져서(`stripEmptyBrackets`) 저장되는 이름은 예전과 같음.
+- **공구명세서 합쳐서 새로 작성**(12/10 사용자 요청 "2개 이상의 공구명세서를 한 개로 합산 — 기존 건 그대로 두고 새로 한 개", 사용자 결정 "추천대로",
+  DB 변경 없음): 공구리스트 이력 표 줄마다 체크칸 → 2개 이상이면 "N건 합쳐서 새로 작성"(표 순서대로 `?mergeFrom=id,id`) → "새 공구명세서 만들기" 칸이
+  펼쳐지며 합친 품목으로 채움(저장해야 새 명세서가 생김, 원래 명세서는 그대로 — 복사 `copyFrom`과 같은 길). 같은 공구(마스터)·같은 이름(직접 적은
+  공구, [ ] 밖 이름)은 한 줄·수량 더함(숫자끼리 합, 글자가 섞이면 " + "), 반입반출증 표시는 하나라도 켜지면, [ ] 메모가 다르면 " · "로 이어 붙임,
+  제목 "첫 제목 외 N건 합산"·프로젝트·출장일·조공 인원은 첫 명세서 것(고칠 수 있음)·메모는 "[제목] 메모"로 이어 붙임 — `lib/toolChecklistMerge.ts`로만.
 - **동희 반입반출증 인쇄**(`ToolChecklistDetailReport`·`DongheeAccessPassPermitTable`): 확대(zoom) 없이 — 9/10에 넣었던 zoom 1.5 때문에
   11/5 사용자가 "배율 66%로 해야 맞는다"고 해서 뺌(크롬 141로 확인: zoom 1.5면 회전한 양식이 인쇄 영역 190×277mm의 1.5배로 넘쳐 3장, 빼면
   A4 한 장에 두 양식이 딱 맞음). "업체(부서)" 칸은 기본 빈칸(11/5 사용자 요청 "기본 빈칸으로") — 양식 위 고르는 칸(인쇄 안 됨)에서 견적서
