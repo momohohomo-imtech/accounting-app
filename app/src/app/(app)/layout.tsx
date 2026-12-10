@@ -1,5 +1,6 @@
 import Image from "next/image";
 import { getCurrentRole, getCurrentUser } from "@/lib/currentRole";
+import { createClient } from "@/lib/supabase/server";
 import { signOut } from "@/lib/actions/auth";
 import { SidebarNav, MobileNav } from "@/components/AppNav";
 import { IdleLogout } from "@/components/IdleLogout";
@@ -9,6 +10,13 @@ import { UnsavedChangesProvider } from "@/components/UnsavedChangesProvider";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const [user, role] = await Promise.all([getCurrentUser(), getCurrentRole()]);
+  // 세무사 계정의 은행 거래내역 메뉴는 115 SQL(읽기 권한)을 실행해 계좌가 보일 때만(12/10) — 실행 전엔 RLS가 빈 목록을 줌
+  let taxAgentBank = false;
+  if (role === "tax_agent") {
+    const supabase = await createClient();
+    const { data } = await supabase.from("bank_accounts").select("id").limit(1);
+    taxAgentBank = (data?.length ?? 0) > 0;
+  }
 
   return (
     <ConfirmProvider>
@@ -24,7 +32,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <p className="mt-0.5 text-xs text-white/50">회계 관리 시스템</p>
           </div>
         </div>
-        <SidebarNav role={role} />
+        <SidebarNav role={role} taxAgentBank={taxAgentBank} />
         {/* data-leave-guard: 작성 중인 메모가 있으면 로그아웃 전에 저장할지 물어봄(UnsavedChangesProvider) */}
         <form action={signOut} data-leave-guard="" className="border-t border-white/[0.08] px-6 py-4">
           <p className="flex items-center gap-1.5 truncate text-xs text-white/50">
@@ -59,7 +67,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           </p>
         )}
         <main className="flex-1 p-4 pb-24 md:p-8 print:pb-4">{children}</main>
-        <MobileNav role={role} />
+        <MobileNav role={role} taxAgentBank={taxAgentBank} />
       </div>
     </div>
     </UnsavedChangesProvider>

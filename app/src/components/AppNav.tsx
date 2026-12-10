@@ -54,7 +54,7 @@ function isActive(pathname: string, href: string) {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
-function groupsFor(role: string | null): NavGroup[] {
+function groupsFor(role: string | null, taxAgentBank = false): NavGroup[] {
   if (role === "viewer") {
     return NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => !isViewerBlockedPage(i.href)) })).filter(
       (g) => g.items.length > 0
@@ -62,11 +62,13 @@ function groupsFor(role: string | null): NavGroup[] {
   }
   if (role !== "tax_agent") return NAV_GROUPS;
   // 세무사 계정은 매입매출장(매입매출 목록)과 세무사 열람만(사용자 요청 10/28·11/26 — 예전엔 대시보드·외상 등도). 화면 제목과 같은 이름으로.
+  // 은행 거래내역은 115 SQL(세무사 읽기 권한)을 실행해 계좌가 보일 때만(12/10).
   return [
     {
       title: "회계",
       items: [
         { href: "/transactions", label: "매입매출" },
+        ...(taxAgentBank ? [{ href: "/bank", label: "은행 거래내역", short: "은행" }] : []),
         { href: "/tax-review", label: "세무사 열람" },
       ],
     },
@@ -132,24 +134,24 @@ function GroupedLinks({
   );
 }
 
-export function SidebarNav({ role }: { role: string | null }) {
+export function SidebarNav({ role, taxAgentBank = false }: { role: string | null; taxAgentBank?: boolean }) {
   const pathname = usePathname();
   return (
     <nav className="flex-1 overflow-y-auto px-3 py-5">
-      <GroupedLinks groups={groupsFor(role)} pathname={pathname} tone="dark" />
+      <GroupedLinks groups={groupsFor(role, taxAgentBank)} pathname={pathname} tone="dark" />
     </nav>
   );
 }
 
-export function MobileNav({ role }: { role: string | null }) {
+export function MobileNav({ role, taxAgentBank = false }: { role: string | null; taxAgentBank?: boolean }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   useEscapeKey(open, () => setOpen(false));
 
-  const groups = groupsFor(role);
+  const groups = groupsFor(role, taxAgentBank);
   const all = groups.flatMap((g) => g.items);
-  // 세무사 계정은 메뉴가 둘뿐이라 둘 다 하단 탭에 바로
-  const tabHrefs = role === "tax_agent" ? ["/transactions", "/tax-review"] : MOBILE_TAB_HREFS;
+  // 세무사 계정은 메뉴가 둘(115 SQL 뒤엔 은행까지 셋)뿐이라 모두 하단 탭에 바로
+  const tabHrefs = role === "tax_agent" ? ["/transactions", "/bank", "/tax-review"] : MOBILE_TAB_HREFS;
   const tabs = all.filter((i) => tabHrefs.includes(i.href));
   const hasMore = all.length > tabs.length;
   const moreActive = !tabs.some((t) => isActive(pathname, t.href));
