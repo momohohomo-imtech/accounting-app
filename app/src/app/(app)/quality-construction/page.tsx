@@ -25,6 +25,7 @@ export default async function QualityConstructionPage({
     site_id?: string;
     month?: string;
     copyFrom?: string;
+    mergeFrom?: string;
     editFrom?: string;
     checklist?: string;
     edit?: string;
@@ -43,6 +44,7 @@ export default async function QualityConstructionPage({
     site_id,
     month,
     copyFrom,
+    mergeFrom,
     editFrom,
     checklist,
     edit,
@@ -76,6 +78,7 @@ export default async function QualityConstructionPage({
       {active === "tools" && (
         <ToolListSection
           copyFrom={copyFrom}
+          mergeFrom={mergeFrom}
           editFrom={editFrom}
           checklist={checklist}
           edit={edit}

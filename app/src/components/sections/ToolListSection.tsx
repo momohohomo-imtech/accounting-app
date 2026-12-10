@@ -15,6 +15,7 @@ import { CollapsibleSection } from "@/components/CollapsibleSection";
 import { groupToolsBySortOrder, toolGroupLabel } from "@/lib/tools";
 import { fetchAllRows, fetchAllData, fetchAllRowsIn } from "@/lib/supabaseFetchAll";
 import { nowKst } from "@/lib/kstDate";
+import { mergeChecklistHeader, mergeChecklistItems, parseMergeIds, type MergeItem } from "@/lib/toolChecklistMerge";
 
 const toolFields: FieldConfig[] = [
   { name: "name", label: "공구명", required: true },
@@ -32,7 +33,7 @@ type ChecklistItemRow = {
   for_access_pass: boolean;
 };
 
-function buildInitialFormState(items: ChecklistItemRow[]) {
+function buildInitialFormState(items: MergeItem[]) {
   const initialQuantities: Record<string, string> = {};
   // 마스터 공구를 이 명세서에서만 다르게 부른 이름(있으면) — 수정 화면을 다시 열 때
   // 저장된 이름을 그대로 복원해서, 재저장 시 마스터 이름으로 되돌아가 버리지 않게 함.
@@ -56,6 +57,7 @@ const HISTORY_RECENT_COUNT = 15;
 
 export async function ToolListSection({
   copyFrom,
+  mergeFrom,
   editFrom,
   checklist: checklistParam,
   edit,
@@ -64,6 +66,8 @@ export async function ToolListSection({
   historySite,
 }: {
   copyFrom?: string;
+  /** 합쳐서 새로 작성(12/10) — 이력 표에서 고른 명세서 id들("id,id") */
+  mergeFrom?: string;
   /** 예전 주소(?editFrom=id) — 이제 수정은 팝업에서 하므로 그 명세서 팝업을 수정 화면으로 엶. */
   editFrom?: string;
   checklist?: string;
@@ -189,7 +193,12 @@ export async function ToolListSection({
     for_access_pass: Boolean(t.for_access_pass),
   }));
 
-  const copySource = copyFrom ? (checklists ?? []).find((c) => c.id === copyFrom) : null;
+  // 합쳐서 새로 작성(?mergeFrom=id,id — 12/10): 고른 순서대로, 2개 이상 찾았을 때만(아니면 예전 복사·새로 쓰기)
+  const mergeSources = parseMergeIds(mergeFrom)
+    .map((id) => (checklists ?? []).find((c) => c.id === id))
+    .filter((c): c is NonNullable<typeof c> => Boolean(c));
+  const merging = mergeSources.length >= 2;
+  const copySource = !merging && copyFrom ? (checklists ?? []).find((c) => c.id === copyFrom) : null;
   // 팝업으로 볼 명세서 — 예전 수정 주소(?editFrom=id)도 그 명세서 팝업을 수정 화면으로 엶.
   const checklist = checklistParam ?? editFrom;
   const startEditing = edit === "1" || Boolean(editFrom && !checklistParam);
@@ -204,6 +213,7 @@ export async function ToolListSection({
     new Set([
       ...shownHistoryRows.map((r) => r.id),
       ...(copySource ? [copySource.id as string] : []),
+      ...(merging ? mergeSources.map((c) => c.id as string) : []),
       ...(detailChecklist ? [detailChecklist.id as string] : []),
     ])
   );
@@ -234,7 +244,27 @@ export async function ToolListSection({
     initialTripDate,
     initialHelperCount,
     initialMemo,
-  } = copySource
+  } = merging
+    ? (() => {
+        const header = mergeChecklistHeader(
+          mergeSources.map((c) => ({
+            title: c.title,
+            project_id: c.project_id,
+            trip_date: c.trip_date,
+            helper_count: c.helper_count,
+            memo: (c.memo as string | null) ?? null,
+          }))
+        );
+        return {
+          ...buildInitialFormState(mergeChecklistItems(mergeSources.map((c) => itemsByChecklist.get(c.id) ?? []))),
+          initialTitle: header.title,
+          initialProjectId: header.projectId,
+          initialTripDate: header.tripDate || undefined,
+          initialHelperCount: header.helperCount,
+          initialMemo: header.memo,
+        };
+      })()
+    : copySource
     ? {
         ...buildInitialFormState(itemsByChecklist.get(copySource.id) ?? []),
         initialTitle: `${copySource.title} (복사)`,
@@ -306,8 +336,10 @@ export async function ToolListSection({
         </CollapsibleSection>
 
         <CollapsibleSection
+          // 이력 표에서 복사·합치기를 누르면 같은 화면 안 이동이라 접힌 칸이 그대로 남아서, 그때마다 새로 그려 펼침
+          key={merging ? `merge:${mergeSources.map((c) => c.id).join(",")}` : copySource ? `copy:${copySource.id}` : "new"}
           title="새 공구명세서 만들기"
-          defaultOpen={Boolean(copySource)}
+          defaultOpen={Boolean(copySource) || merging}
           className="max-md:p-3"
           headerExtra={
             <Link
@@ -318,8 +350,17 @@ export async function ToolListSection({
             </Link>
           }
         >
+          {merging && (
+            <p className="mb-3 rounded-lg bg-brand-soft px-3 py-2 text-xs text-brand-dark">
+              {mergeSources.map((c) => c.title).join(" + ")} — {mergeSources.length}건을 합쳐 채웠습니다(같은 공구는 수량을 더함). 저장하면
+              새 명세서가 하나 생기고, 원래 명세서는 그대로입니다.{" "}
+              <Link href="/quality-construction?tab=tools" className="underline underline-offset-2">
+                합치기 취소
+              </Link>
+            </p>
+          )}
           <ToolChecklistCreateForm
-            key={copyFrom ?? "new"}
+            key={merging ? `merge:${mergeSources.map((c) => c.id).join(",")}` : (copyFrom ?? "new")}
             tools={toolOptions}
             sites={siteOptions}
             projects={projects ?? []}
@@ -331,7 +372,7 @@ export async function ToolListSection({
             initialQuantities={initialQuantities}
             initialToolNames={initialToolNames}
             initialAdhocItems={initialAdhocItems}
-            hasSource={Boolean(copySource)}
+            hasSource={Boolean(copySource) || merging}
           />
         </CollapsibleSection>
 
