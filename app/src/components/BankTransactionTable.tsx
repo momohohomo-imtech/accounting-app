@@ -13,6 +13,8 @@ import { useGlobalPending } from "@/components/GlobalPendingProvider";
 import { MatchedClientField } from "@/components/MatchedClientField";
 import { MoneyInput } from "@/components/ui/MoneyInput";
 import { compareEntry } from "@/lib/entryOrder";
+import { HighlightText } from "@/components/HighlightText";
+import { bankSearchTerms, matchBankSearch } from "@/lib/bankSearch";
 
 type BankTxRow = {
   id: string;
@@ -58,11 +60,17 @@ export function BankTransactionTable({
   accounts,
   clients,
   nameSuggestions,
+  query = "",
+  showYear = false,
 }: {
   transactions: BankTxRow[];
   accounts: Option[];
   clients: Option[];
   nameSuggestions: string[];
+  /** 검색어(?q=) — 찾은 글자·금액을 노란 바탕으로(lib/bankSearch.ts, 12/10) */
+  query?: string;
+  /** 여러 해가 섞여 보일 때(연도 "전체") 날짜에 연도까지 */
+  showYear?: boolean;
 }) {
   const confirm = useConfirm();
   const pending = useGlobalPending();
@@ -70,6 +78,7 @@ export function BankTransactionTable({
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const terms = useMemo(() => bankSearchTerms(query), [query]);
 
   function handleSort(key: SortKey) {
     if (key === sortKey) {
@@ -253,8 +262,8 @@ export function BankTransactionTable({
           ) : (
             <tr key={t.id} className="border-b border-slate-100 last:border-0">
               <td className="whitespace-nowrap py-2 pr-4 text-slate-600" title={formatDate(t.trans_date)}>
-                {/* 화면은 연도 필터로 이미 한 해만 보이므로 월-일만, 인쇄는 전체 날짜 */}
-                <span className="print:hidden">{formatDate(t.trans_date).slice(5)}</span>
+                {/* 화면은 연도 필터로 이미 한 해만 보이므로 월-일만(연도 "전체"면 연도까지), 인쇄는 전체 날짜 */}
+                <span className="print:hidden">{showYear ? formatDate(t.trans_date) : formatDate(t.trans_date).slice(5)}</span>
                 <span className="hidden print:inline">{formatDate(t.trans_date)}</span>
               </td>
               <td className="whitespace-nowrap py-2 pr-4 text-slate-700">{t.bank_accounts?.nickname ?? t.bank_accounts?.bank_name}</td>
@@ -271,15 +280,21 @@ export function BankTransactionTable({
                 )}
               </td>
               <td className="sticky-col py-2 pr-4 text-slate-700 max-md:max-w-[9rem] max-md:truncate print:max-w-none print:overflow-visible print:whitespace-normal" title={t.description ?? undefined}>
-                {t.description ?? "-"}
+                <HighlightText text={t.description ?? "-"} terms={terms} />
               </td>
               <td
                 className="py-2 pr-4 text-slate-700 max-md:max-w-[8rem] max-md:truncate print:max-w-none print:overflow-visible print:whitespace-normal"
                 title={t.clients?.name ?? t.matched_client_name_raw ?? undefined}
               >
-                {t.clients?.name ?? t.matched_client_name_raw ?? "-"}
+                <HighlightText text={t.clients?.name ?? t.matched_client_name_raw ?? "-"} terms={terms} />
               </td>
-              <td className="whitespace-nowrap py-2 pr-4 text-right font-medium text-slate-900">{formatWon(t.amount)}</td>
+              <td className="whitespace-nowrap py-2 pr-4 text-right font-medium text-slate-900">
+                {terms.length > 0 && matchBankSearch(t, terms).amount ? (
+                  <mark className="rounded-sm bg-yellow-200 text-inherit">{formatWon(t.amount)}</mark>
+                ) : (
+                  formatWon(t.amount)
+                )}
+              </td>
               <td className="whitespace-nowrap py-2 pr-4 text-center">
                 {t.transfer_group_id ? (
                   <span className="text-xs text-slate-300" title="계좌 간 이체 내역은 올릴 수 없습니다">
@@ -329,7 +344,7 @@ export function BankTransactionTable({
         {sorted.length === 0 && (
           <tr>
             <td colSpan={8} className="py-6 text-center text-slate-400">
-              거래내역이 없습니다.
+              {terms.length > 0 ? "찾는 거래내역이 없습니다." : "거래내역이 없습니다."}
             </td>
           </tr>
         )}

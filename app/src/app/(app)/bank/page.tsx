@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import {
   createBankAccountRecord,
@@ -16,6 +17,8 @@ import { nowKst } from "@/lib/kstDate";
 import { stickyHeadWrapClass } from "@/components/ui/Table";
 import { BankBalanceCheckPopup } from "@/components/BankBalanceCheckPopup";
 import { balanceAsOf, loadBalanceChecks, reconcileChecks, type BalanceCheck } from "@/lib/bankReconcile";
+import { LedgerSearchBox } from "@/components/LedgerSearchBox";
+import { applyBankSearch, bankListHref, bankMonthIndex, bankScopeLabel, bankSummary } from "@/lib/bankSearch";
 
 const accountFields: FieldConfig[] = [
   { name: "bank_name", label: "은행명", required: true },
@@ -34,34 +37,45 @@ export default async function BankPage({
     deposit?: string;
     withdrawal?: string;
     excludeAccounts?: string;
+    q?: string;
   }>;
 }) {
-  const { year, period, deposit, withdrawal, excludeAccounts } = await searchParams;
+  const { year, period, deposit, withdrawal, excludeAccounts, q } = await searchParams;
   const supabase = await createClient();
   const { year: currentYear, month: currentMonth, day: currentDay } = nowKst();
-  const selectedYear = year ? Number(year) : currentYear;
+  // 연도 "all" = 모든 해(12/10 은행 거래 검색 — 이름·금액을 해와 상관없이 찾을 때). 그때 기간은 전체.
+  const allYears = year === "all";
+  const parsedYear = Number(year);
+  const selectedYear: number | "all" = allYears
+    ? "all"
+    : year && Number.isInteger(parsedYear) && parsedYear >= 2000 && parsedYear <= 2100
+      ? parsedYear
+      : currentYear;
   // period 파라미터가 아예 없으면(맨 처음 들어왔을 때) 이번 달을 기본값으로 —
   // "전체 기간"을 직접 고른 경우엔 "all"이 명시적으로 붙어있어서 이 기본값과 구분된다.
-  const selectedPeriod = period ?? String(currentMonth);
+  const selectedPeriod = allYears ? "all" : (period ?? String(currentMonth));
+  // 글자·금액 검색(?q=, 12/10) — 고른 연도·기간·입출금·계좌 안에서(lib/bankSearch.ts)
+  const searchText = (q ?? "").trim().slice(0, 100);
   const showDeposit = deposit !== "0";
   const showWithdrawal = withdrawal !== "0";
   const excludedAccountIds = excludeAccounts ? excludeAccounts.split(",").filter(Boolean) : [];
 
   const pad = (n: number) => String(n).padStart(2, "0");
-  let rangeStart = `${selectedYear}-01-01`;
-  let rangeEnd = `${selectedYear}-12-31`;
-  if (selectedPeriod.startsWith("q")) {
-    const q = Number(selectedPeriod.slice(1));
-    const startMonth = (q - 1) * 3 + 1;
-    const endMonth = startMonth + 2;
-    const lastDay = new Date(selectedYear, endMonth, 0).getDate();
-    rangeStart = `${selectedYear}-${pad(startMonth)}-01`;
-    rangeEnd = `${selectedYear}-${pad(endMonth)}-${pad(lastDay)}`;
-  } else if (selectedPeriod && selectedPeriod !== "all") {
-    const m = Number(selectedPeriod);
-    const lastDay = new Date(selectedYear, m, 0).getDate();
-    rangeStart = `${selectedYear}-${pad(m)}-01`;
-    rangeEnd = `${selectedYear}-${pad(m)}-${pad(lastDay)}`;
+  // 연도 "전체"면 날짜로 거르지 않음(null)
+  let range: { start: string; end: string } | null = null;
+  if (selectedYear !== "all") {
+    range = { start: `${selectedYear}-01-01`, end: `${selectedYear}-12-31` };
+    if (selectedPeriod.startsWith("q")) {
+      const quarter = Number(selectedPeriod.slice(1));
+      const startMonth = (quarter - 1) * 3 + 1;
+      const endMonth = startMonth + 2;
+      const lastDay = new Date(selectedYear, endMonth, 0).getDate();
+      range = { start: `${selectedYear}-${pad(startMonth)}-01`, end: `${selectedYear}-${pad(endMonth)}-${pad(lastDay)}` };
+    } else if (selectedPeriod && selectedPeriod !== "all") {
+      const m = Number(selectedPeriod);
+      const lastDay = new Date(selectedYear, m, 0).getDate();
+      range = { start: `${selectedYear}-${pad(m)}-01`, end: `${selectedYear}-${pad(m)}-${pad(lastDay)}` };
+    }
   }
 
   const { data: accounts } = await supabase
@@ -89,23 +103,22 @@ export default async function BankPage({
     clients?: { name: string } | null;
   };
 
-  const [{ data: clients }, transactions, allTx, { data: firstTx }, { data: rawNames }, balanceChecks] = await Promise.all([
+  const [{ data: clients }, periodTransactions, allTx, { data: firstTx }, { data: rawNames }, balanceChecks] = await Promise.all([
     fetchAllData((from, to) => supabase.from("clients").select("id, name").order("name").order("id").range(from, to)),
     fetchAllRows<BankTxRow>((from, to) => {
-      let q = supabase
+      let query = supabase
         .from("bank_transactions")
         .select("*, bank_accounts(nickname, bank_name), clients(name)")
-        .gte("trans_date", rangeStart)
-        .lte("trans_date", rangeEnd)
         // 같은 날짜 안은 나중에 등록한 것이 위(lib/entryOrder.ts)
         .order("trans_date", { ascending: false })
         .order("created_at", { ascending: false })
         .order("id", { ascending: true })
         .range(from, to);
+      if (range) query = query.gte("trans_date", range.start).lte("trans_date", range.end);
       // 둘 다 체크(전체) 또는 둘 다 해제(빈 결과 방지)면 필터 안 걸고, 하나만 체크됐을 때만 그 방향으로 좁힌다.
-      if (showDeposit !== showWithdrawal) q = q.eq("direction", showDeposit ? "입금" : "출금");
-      if (excludedSet.size > 0) q = q.in("bank_account_id", includedAccountIds);
-      return q;
+      if (showDeposit !== showWithdrawal) query = query.eq("direction", showDeposit ? "입금" : "출금");
+      if (excludedSet.size > 0) query = query.in("bank_account_id", includedAccountIds);
+      return query;
     }),
     // 계좌 잔액(시작 잔액 + 입금 − 출금) — 거래일은 잔액 맞추기(그 날까지의 잔액)에 씀.
     fetchAllRows<{ bank_account_id: string; trans_date: string; direction: string; amount: number }>((from, to) =>
@@ -157,8 +170,21 @@ export default async function BankPage({
     currentYear
   );
   const years = Array.from({ length: currentYear - firstYear + 1 }, (_, i) => currentYear - i);
-  if (!years.includes(selectedYear)) years.unshift(selectedYear);
+  if (selectedYear !== "all" && !years.includes(selectedYear)) years.unshift(selectedYear);
   years.sort((a, b) => b - a);
+
+  // 검색(?q=)으로 거른 거래 + 그 건수·입출금 합계·연·월별 색인(두 달 이상일 때)
+  const transactions = applyBankSearch(periodTransactions, searchText);
+  const summary = bankSummary(transactions);
+  const monthIndex = bankMonthIndex(transactions);
+  const listParams = {
+    year: selectedYear,
+    period: selectedPeriod,
+    deposit: showDeposit,
+    withdrawal: showWithdrawal,
+    excludedAccountIds,
+    q: searchText,
+  };
 
   const balanceByAccount = new Map<string, number>();
   for (const a of accounts ?? []) balanceByAccount.set(a.id, a.opening_balance ?? 0);
@@ -227,6 +253,7 @@ export default async function BankPage({
               showWithdrawal={showWithdrawal}
               accounts={(accounts ?? []).map((a) => ({ id: a.id, name: a.nickname ?? a.bank_name }))}
               excludedAccountIds={excludedAccountIds}
+              query={searchText}
             />
             <BankEntryPopup
               accounts={(accounts ?? []).map((a) => ({ id: a.id, name: a.nickname ?? a.bank_name }))}
@@ -236,12 +263,76 @@ export default async function BankPage({
           </div>
         </div>
 
+        {/* 검색(12/10 — 매입매출장과 같은 칸, 내용·거래처 글자·금액) + 지금 보는 거래의 건수·입출금 합계 + 연·월별 색인 */}
+        <div className="mt-3 space-y-2">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 print:hidden">
+            <LedgerSearchBox
+              key={searchText}
+              initial={searchText}
+              basePath="/bank"
+              label="은행 거래 검색"
+              placeholder="내용·거래처·금액"
+              hint="띄어 쓴 낱말은 모두 들어 있는 거래 · 금액은 150,000 · 15만 · 10만~20만처럼"
+            />
+            <span className="text-xs text-slate-400">금액은 150,000 · 15만 · 10만~20만처럼</span>
+          </div>
+          <p className="text-sm text-slate-600">
+            <span className="font-medium text-slate-700">{bankScopeLabel(selectedYear, selectedPeriod)}</span>
+            {searchText && <> · &ldquo;{searchText}&rdquo; 검색</>}
+            {" · "}
+            <span className="whitespace-nowrap font-semibold text-slate-900">{summary.count}건</span>
+            {" · 입금 "}
+            <span className="whitespace-nowrap tabular-nums font-semibold text-brand-dark">{formatWon(summary.deposit)}</span>
+            {" · 출금 "}
+            <span className="whitespace-nowrap tabular-nums font-semibold text-orange-700">{formatWon(summary.withdrawal)}</span>
+            {summary.transfers > 0 && (
+              <span className="text-xs text-slate-400"> (계좌 간 이체 {summary.transfers}건 포함)</span>
+            )}
+            {searchText && selectedYear !== "all" && (
+              <Link
+                href={bankListHref({ ...listParams, year: "all" })}
+                scroll={false}
+                className="ml-2 whitespace-nowrap text-xs font-medium text-brand-dark underline-offset-2 hover:underline print:hidden"
+              >
+                모든 연도에서 찾기 →
+              </Link>
+            )}
+          </p>
+          {monthIndex.length > 0 && (
+            <nav aria-label="연·월별 색인" className="flex flex-col gap-1 text-xs print:hidden">
+              {monthIndex.map((y) => (
+                <div key={y.year} className="flex flex-wrap items-center gap-1">
+                  <Link
+                    href={bankListHref({ ...listParams, year: y.year, period: "all" })}
+                    scroll={false}
+                    className="mr-1 whitespace-nowrap font-semibold text-slate-700 hover:underline"
+                  >
+                    {y.year}년 <span className="font-normal text-slate-400">{y.count}건</span>
+                  </Link>
+                  {y.months.map((m) => (
+                    <Link
+                      key={m.month}
+                      href={bankListHref({ ...listParams, year: y.year, period: String(m.month) })}
+                      scroll={false}
+                      className="whitespace-nowrap rounded-full border border-slate-200 px-2 py-0.5 text-slate-600 hover:border-brand hover:text-brand-dark"
+                    >
+                      {m.month}월 <span className="text-slate-400">{m.count}</span>
+                    </Link>
+                  ))}
+                </div>
+              ))}
+            </nav>
+          )}
+        </div>
+
         <div className={`mt-3 ${stickyHeadWrapClass}`}>
           <BankTransactionTable
             transactions={transactions}
             accounts={(accounts ?? []).map((a) => ({ id: a.id, name: a.nickname ?? a.bank_name }))}
             clients={clients ?? []}
             nameSuggestions={nameSuggestions}
+            query={searchText}
+            showYear={selectedYear === "all"}
           />
         </div>
       </div>
