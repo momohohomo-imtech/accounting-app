@@ -62,6 +62,7 @@ export function BankTransactionTable({
   nameSuggestions,
   query = "",
   showYear = false,
+  readOnly = false,
 }: {
   transactions: BankTxRow[];
   accounts: Option[];
@@ -71,6 +72,8 @@ export function BankTransactionTable({
   query?: string;
   /** 여러 해가 섞여 보일 때(연도 "전체") 날짜에 연도까지 */
   showYear?: boolean;
+  /** 세무사 계정 — 보기만(매입/매출장 칸은 등록 여부 글자만, 관리 칸 없음) */
+  readOnly?: boolean;
 }) {
   const confirm = useConfirm();
   const pending = useGlobalPending();
@@ -182,7 +185,7 @@ export function BankTransactionTable({
           <th className="pb-2 pr-4">{headerButton("client", "매칭 거래처")}</th>
           <th className="pb-2 pr-4 text-right">{headerButton("amount", "금액")}</th>
           <th className="pb-2 pr-4 text-center">매입/매출장</th>
-          <th className="pb-2 text-right">관리</th>
+          {!readOnly && <th className="pb-2 text-right">관리</th>}
         </tr>
       </thead>
       <tbody>
@@ -300,6 +303,12 @@ export function BankTransactionTable({
                   <span className="text-xs text-slate-300" title="계좌 간 이체 내역은 올릴 수 없습니다">
                     -
                   </span>
+                ) : readOnly ? (
+                  t.promoted_transaction_id ? (
+                    <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700">등록됨</span>
+                  ) : (
+                    <span className="text-xs text-slate-400">미등록</span>
+                  )
                 ) : t.promoted_transaction_id ? (
                   <button
                     type="button"
@@ -320,6 +329,7 @@ export function BankTransactionTable({
                   </button>
                 )}
               </td>
+              {!readOnly && (
               <td className="whitespace-nowrap py-2 text-right">
                 <div className="flex justify-end gap-1">
                   <button
@@ -338,12 +348,13 @@ export function BankTransactionTable({
                   </button>
                 </div>
               </td>
+              )}
             </tr>
           )
         )}
         {sorted.length === 0 && (
           <tr>
-            <td colSpan={8} className="py-6 text-center text-slate-400">
+            <td colSpan={readOnly ? 7 : 8} className="py-6 text-center text-slate-400">
               {terms.length > 0 ? "찾는 거래내역이 없습니다." : "거래내역이 없습니다."}
             </td>
           </tr>

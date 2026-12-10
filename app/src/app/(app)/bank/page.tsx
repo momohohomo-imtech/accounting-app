@@ -18,6 +18,7 @@ import { stickyHeadWrapClass } from "@/components/ui/Table";
 import { BankBalanceCheckPopup } from "@/components/BankBalanceCheckPopup";
 import { balanceAsOf, loadBalanceChecks, reconcileChecks, type BalanceCheck } from "@/lib/bankReconcile";
 import { LedgerSearchBox } from "@/components/LedgerSearchBox";
+import { getCurrentRole } from "@/lib/currentRole";
 import { applyBankSearch, bankListHref, bankMonthIndex, bankScopeLabel, bankSummary } from "@/lib/bankSearch";
 
 const accountFields: FieldConfig[] = [
@@ -41,7 +42,9 @@ export default async function BankPage({
   }>;
 }) {
   const { year, period, deposit, withdrawal, excludeAccounts, q } = await searchParams;
-  const supabase = await createClient();
+  const [supabase, role] = await Promise.all([createClient(), getCurrentRole()]);
+  // 세무사 계정은 보기·검색만(12/10 — 115 SQL이 읽기 권한): 등록·수정·삭제·계좌 관리·통장 메모(사용자 결정 "안 보이게")·잔액 맞추기는 숨김
+  const readOnly = role === "tax_agent";
   const { year: currentYear, month: currentMonth, day: currentDay } = nowKst();
   // 연도 "all" = 모든 해(12/10 은행 거래 검색 — 이름·금액을 해와 상관없이 찾을 때). 그때 기간은 전체.
   const allYears = year === "all";
@@ -206,13 +209,15 @@ export default async function BankPage({
             </span>
           </p>
         </div>
-        <BankAccountsPopup
-          fields={accountFields}
-          accounts={accounts ?? []}
-          createAction={createBankAccountRecord}
-          updateAction={updateBankAccountRecord}
-          deleteAction={deleteBankAccountRecord}
-        />
+        {!readOnly && (
+          <BankAccountsPopup
+            fields={accountFields}
+            accounts={accounts ?? []}
+            createAction={createBankAccountRecord}
+            updateAction={updateBankAccountRecord}
+            deleteAction={deleteBankAccountRecord}
+          />
+        )}
       </div>
 
       {(accounts ?? []).length > 0 && (
@@ -225,7 +230,8 @@ export default async function BankPage({
                 <p className={`mt-2 tabular-nums text-2xl font-bold ${balance < 0 ? "text-red-600" : "text-slate-900"}`}>
                   {formatWon(balance)}
                 </p>
-                {checksByAccount && (
+                {readOnly && a.account_number && <p className="mt-1 text-xs text-slate-400">{a.account_number}</p>}
+                {!readOnly && checksByAccount && (
                   <BankBalanceCheckPopup
                     accountId={a.id}
                     accountName={a.nickname ?? a.bank_name}
@@ -234,7 +240,9 @@ export default async function BankPage({
                     rows={checksByAccount.get(a.id) ?? []}
                   />
                 )}
-                <BankAccountMemo accountId={a.id} initialMemo={a.memo ?? ""} label={`${a.nickname ?? a.bank_name} 통장 메모`} />
+                {!readOnly && (
+                  <BankAccountMemo accountId={a.id} initialMemo={a.memo ?? ""} label={`${a.nickname ?? a.bank_name} 통장 메모`} />
+                )}
               </div>
             );
           })}
@@ -255,11 +263,13 @@ export default async function BankPage({
               excludedAccountIds={excludedAccountIds}
               query={searchText}
             />
-            <BankEntryPopup
-              accounts={(accounts ?? []).map((a) => ({ id: a.id, name: a.nickname ?? a.bank_name }))}
-              clients={clients ?? []}
-              nameSuggestions={nameSuggestions}
-            />
+            {!readOnly && (
+              <BankEntryPopup
+                accounts={(accounts ?? []).map((a) => ({ id: a.id, name: a.nickname ?? a.bank_name }))}
+                clients={clients ?? []}
+                nameSuggestions={nameSuggestions}
+              />
+            )}
           </div>
         </div>
 
@@ -333,6 +343,7 @@ export default async function BankPage({
             nameSuggestions={nameSuggestions}
             query={searchText}
             showYear={selectedYear === "all"}
+            readOnly={readOnly}
           />
         </div>
       </div>
