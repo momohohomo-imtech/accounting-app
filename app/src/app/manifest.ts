@@ -9,7 +9,7 @@ export default function manifest(): MetadataRoute.Manifest {
     short_name: "IM테크 회계",
     description: "현장/거래/작업일지/인력 통합 관리",
     id: "/",
-    start_url: "/dashboard",
+    start_url: "/start",
     scope: "/",
     display: "standalone",
     orientation: "portrait",

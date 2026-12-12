@@ -90,6 +90,7 @@ export const SQL_ITEMS: SqlItem[] = [
       { kind: "column", table: "todo_rules", column: "priority" },
     ],
   },
+  { file: "116", feature: "휴대폰 알림 받기·보내기", probes: [{ kind: "table", table: "push_subscriptions", column: "id" }] },
 ];
 
 const MISSING_TABLE = new Set(["PGRST205", "42P01"]);

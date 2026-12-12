@@ -14,7 +14,8 @@ export async function signIn(formData: FormData) {
     // 주소에는 정해 둔 코드만(로그인 화면이 코드에 맞는 문구를 보여 줌 — lib/loginError.ts)
     redirect(`/login?error=${loginErrorCode(error)}`);
   }
-  redirect("/dashboard");
+  // 이 기기에서 고른 시작 화면으로(app/start/route.ts — 12/12)
+  redirect("/start");
 }
 
 export async function signOut(formData?: FormData) {
