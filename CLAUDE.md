@@ -583,6 +583,13 @@
   백업" 단추와 자동 백업이 멈췄을 때의 빨간 경고 줄은 늘 보임, 계정 관리 머리 줄 "+ 계정 추가"는 칸을 펼치며 입력칸(`CollapsibleSection`의
   `open`·`onOpenChange`). 백업 화면에 새 칸을 넣을 때도 접힌 칸으로.
 
+- **휴대폰 앱처럼(PWA)**(12/12 사용자 요청 "개인 폰에서 회계 페이지를 앱처럼" + "다른 폰도" + "추후 알림 등에 활용", DB 변경 없음): 앱 정보
+  `app/manifest.ts`(이름 "IM테크 회계", 주소창 없는 standalone, 시작 /dashboard, 로고 파랑 #0e6eb8, 아이콘 `public/icons` 192·512·maskable — 로고를
+  파란 바탕에), 아이폰은 `app/apple-icon.png` + 루트 레이아웃 `appleWebApp`·`viewport.themeColor`. 서비스 워커 `public/sw.js`(루트 레이아웃
+  `ServiceWorkerRegister`가 등록) — 설치 지원 + 푸시 알림을 받아 보여 주고 누르면 그 앱 주소 열기만, **화면·자료는 캐시하지 않음**(회계 숫자가 예전
+  값으로 보이면 안 됨 — fetch 처리를 넣지 말 것). `manifest.webmanifest`·`sw.js`는 휴대폰이 로그인 쿠키 없이 읽어서 `proxy.ts` 거름에서 뺌(넣으면
+  /login으로 돌려보내져 앱처럼 안 됨), `sw.js`는 `next.config.ts`에서 캐시 안 함·자기 출처 스크립트만. 알림 보내기(받을 폰 목록 표·VAPID 키·보내는
+  서버)는 아직 없음 — 붙일 때 SQL·환경변수가 필요해 사용자와 먼저 상의.
 - **서버 지역·Node 버전**(11/4 사용자 확인): Supabase가 싱가포르라 Vercel 함수도 `app/vercel.json`의 `regions: ["sin1"]`(싱가포르)로
   고정 — 화면 하나에 DB 조회가 여러 번이라 둘이 멀면(예전 기본값 미국 iad1) 조회마다 왕복이 늘어 느려짐. 이 파일이 Vercel 화면의 Function
   Region 설정보다 우선하니, Supabase 지역을 옮기면 여기도 같이 바꿀 것. Vercel Node.js는 26(사용자 설정) — 검사·빌드·실행을 Node 26으로 확인함.
