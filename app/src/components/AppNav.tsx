@@ -43,6 +43,8 @@ const NAV_GROUPS: NavGroup[] = [
       { href: "/memos", label: "메모장" },
       { href: "/calculators", label: "계산기" },
       { href: "/backups", label: "백업" },
+      // 시작 화면 고르기·휴대폰 알림(12/12) — 모든 계정
+      { href: "/app-settings", label: "앱 설정" },
     ],
   },
 ];
@@ -72,6 +74,7 @@ function groupsFor(role: string | null, taxAgentBank = false): NavGroup[] {
         { href: "/tax-review", label: "세무사 열람" },
       ],
     },
+    { title: "도구", items: [{ href: "/app-settings", label: "앱 설정" }] },
   ];
 }
 

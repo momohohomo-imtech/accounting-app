@@ -163,11 +163,11 @@ async function updateSessionInner(request: NextRequest) {
       return redirectKeepingCookies(url);
     }
   }
-  const homePath = role === "tax_agent" ? "/transactions" : "/dashboard";
-
   if (user && isAuthRoute) {
+    // 로그인한 채 로그인 화면이면 이 기기에서 고른 시작 화면으로(/start — lib/startPage.ts, 12/12)
     const url = request.nextUrl.clone();
-    url.pathname = homePath;
+    url.pathname = "/start";
+    url.search = "";
     return NextResponse.redirect(url);
   }
 
@@ -179,7 +179,9 @@ async function updateSessionInner(request: NextRequest) {
     const { pathname, searchParams } = request.nextUrl;
     const tab = searchParams.get("tab");
     const ledgerList = pathname === "/transactions" && !(tab && tab !== "list") && !searchParams.has("editTx");
-    if (!ledgerList && pathname !== "/tax-review" && pathname !== "/bank") {
+    // 12/12: 시작 화면 이동(/start)·앱 설정(/app-settings — 시작 화면·알림 받기)도
+    const open = ["/tax-review", "/bank", "/start", "/app-settings"].includes(pathname);
+    if (!ledgerList && !open) {
       const url = request.nextUrl.clone();
       url.pathname = "/transactions";
       if (pathname !== "/transactions") url.search = "";

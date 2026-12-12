@@ -4,7 +4,7 @@ import { backupsToPrune, type RetentionRecord } from "@/lib/backupRetention";
 
 // 백업할 표 — 앱이 쓰는 표는 전부(새 표를 만들면 여기와 supabase/096의 restore_allowed_tables()에 같이 넣을 것 — 예전엔
 // 공사 메모·일용직 사용내역 등이 빠져 있어 백업으로 되살릴 수 없었고, 복원 때 프로젝트를 지우면서 같이 지워졌음).
-// 계정(users)·백업 기록(backups)·거래 수정 이력(transaction_history)은 담지 않음.
+// 계정(users)·백업 기록(backups)·거래 수정 이력(transaction_history)·알림 받을 기기(push_subscriptions — 기기 열쇠라 파일에 안 남김)는 담지 않음.
 export const BACKUP_TABLES = [
   "clients",
   "sites",
