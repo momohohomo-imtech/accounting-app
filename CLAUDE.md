@@ -584,8 +584,8 @@
   `open`·`onOpenChange`). 백업 화면에 새 칸을 넣을 때도 접힌 칸으로.
 
 - **휴대폰 앱처럼(PWA)**(12/12 사용자 요청 "개인 폰에서 회계 페이지를 앱처럼" + "다른 폰도" + "추후 알림 등에 활용", DB 변경 없음): 앱 정보
-  `app/manifest.ts`(이름 "IM테크 회계", 주소창 없는 standalone, 시작 /dashboard, 로고 파랑 #0e6eb8, 아이콘 `public/icons` 192·512·maskable — 로고를
-  파란 바탕에), 아이폰은 `app/apple-icon.png` + 루트 레이아웃 `appleWebApp`·`viewport.themeColor`. 서비스 워커 `public/sw.js`(루트 레이아웃
+  `app/manifest.ts`(이름 "IM테크 회계", 주소창 없는 standalone, 시작 /start, 알림줄 색 파랑 #0e6eb8, 아이콘 `public/icons` 192·512·maskable + `app/apple-icon.png` — 12/12 사용자 요청
+  "아이콘 흑백"으로 검정 바탕·흰 M·회색 I(로고 색을 섞임 그대로 바꿔 만듦 — I까지 흰색이면 M과 붙어 한 덩어리로 보임), 열 때 바탕 검정), 아이폰은 `app/apple-icon.png` + 루트 레이아웃 `appleWebApp`·`viewport.themeColor`. 서비스 워커 `public/sw.js`(루트 레이아웃
   `ServiceWorkerRegister`가 등록) — 설치 지원 + 푸시 알림을 받아 보여 주고 누르면 그 앱 주소 열기만, **화면·자료는 캐시하지 않음**(회계 숫자가 예전
   값으로 보이면 안 됨 — fetch 처리를 넣지 말 것). `manifest.webmanifest`·`sw.js`는 휴대폰이 로그인 쿠키 없이 읽어서 `proxy.ts` 거름에서 뺌(넣으면
   /login으로 돌려보내져 앱처럼 안 됨), `sw.js`는 `next.config.ts`에서 캐시 안 함·자기 출처 스크립트만.
