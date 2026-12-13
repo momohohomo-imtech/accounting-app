@@ -23,6 +23,7 @@ export type HistoryTx = {
   tax_invoice_issued?: boolean | null;
   vat_included?: boolean | null;
   needs_classification?: boolean | null;
+  is_trip_expense?: boolean | null;
   note1?: string | null;
   note2?: string | null;
   payment_group_id?: string | null;
@@ -84,6 +85,8 @@ const FIELDS: { label: string; show: (t: HistoryTx, n: HistoryNames) => string }
   { label: "세금계산서", show: (t) => yesNo(t.tax_invoice_issued, "발행", "미발행") },
   { label: "10% VAT 추가", show: (t) => yesNo(t.vat_included, "체크", "해제") },
   { label: "분류 대기", show: (t) => yesNo(t.needs_classification, "예", "아니오") },
+  // 117 SQL 전 이력엔 칸이 없어서(undefined) "아니오"로 보이면 117 실행 때 바뀐 것처럼 보임 → 둘 다 없음이면 같은 글자
+  { label: "출장비", show: (t) => (t.is_trip_expense == null ? "-" : t.is_trip_expense ? "체크" : "해제") },
   { label: "비고1", show: (t) => text(t.note1) },
   { label: "비고2", show: (t) => text(t.note2) },
   { label: "한 결제 묶음", show: (t) => (t.payment_group_id ? "묶음" : "없음") },

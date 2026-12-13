@@ -13,9 +13,11 @@ export type TransactionBulkOptions = {
   projectNodes: ProjectTreeNode[];
   // 직접 입력한 거래처 이름(자동완성용)
   rawClientNames: string[];
+  // 117 SQL(거래 출장비 칸)을 실행했으면 "출장비" 칸도(12/13)
+  tripReady?: boolean;
 };
 
-export type BulkField = "project" | "client" | "category" | "payment_method" | "tax_invoice" | "item_name";
+export type BulkField = "project" | "client" | "category" | "payment_method" | "tax_invoice" | "item_name" | "trip_expense";
 
 export const BULK_FIELDS: { value: BulkField; label: string }[] = [
   { value: "project", label: "프로젝트" },
@@ -24,6 +26,7 @@ export const BULK_FIELDS: { value: BulkField; label: string }[] = [
   { value: "payment_method", label: "결제방식" },
   { value: "tax_invoice", label: "세금계산서" },
   { value: "item_name", label: "품목" },
+  { value: "trip_expense", label: "출장비" },
 ];
 
 const FIELD_LABEL = Object.fromEntries(BULK_FIELDS.map((f) => [f.value, f.label])) as Record<BulkField, string>;
@@ -79,6 +82,7 @@ export type BulkChange = { field: BulkField; label: string | null };
 function changeValueText({ field, label }: BulkChange): string {
   const value = (label ?? "").trim();
   if (field === "tax_invoice") return value || "미발행";
+  if (field === "trip_expense") return value || "해제";
   if (field === "project" && !value) return '"일반경비"(프로젝트 없음)';
   if (!value) return "비움";
   return `"${value}"`;
@@ -103,6 +107,7 @@ export type BulkPatch = {
   payment_method_id?: string | null;
   tax_invoice_issued?: boolean;
   item_name?: string;
+  is_trip_expense?: boolean;
 };
 
 /**
@@ -144,6 +149,12 @@ export function bulkPatchFromForm(get: (key: string) => string | null): { patch:
   if (item) {
     patch.item_name = item;
     fields.push("item_name");
+  }
+  // 출장비(117 SQL, 12/13) — "1" 체크 · "0" 해제
+  const trip = get("is_trip_expense");
+  if (trip !== null) {
+    patch.is_trip_expense = trip === "1";
+    fields.push("trip_expense");
   }
   return { patch, fields };
 }

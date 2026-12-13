@@ -1,5 +1,7 @@
 "use client";
 
+import { tripMark } from "@/lib/tripExpense";
+
 import { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { ExpenseCategory, PaymentMethod, Transaction } from "@/lib/types";
@@ -87,6 +89,7 @@ export function TransactionForm({
   action,
   redirectTo = "/transactions",
   asPopup = false,
+  tripReady = false,
 }: {
   clients: ClientOption[];
   rawClientNames?: string[];
@@ -105,12 +108,21 @@ export function TransactionForm({
   redirectTo?: string;
   /** 주소로 연 수정 팝업(TransactionEditPopup) 안 — 저장·취소 때 팝업을 닫되 뒤로가기 기록을 쌓지 않음(lib/popupNavigation.ts). */
   asPopup?: boolean;
+  /** 117 SQL(거래 출장비 칸)을 실행했으면 매입에 "출장비" 체크(12/13) */
+  tripReady?: boolean;
 }) {
   const isGroupEdit = Boolean(initial && initialGroup && initialGroup.length > 1);
   const exemptCategory = (categoryId: string | null | undefined) =>
     isVatExemptCategory(expenseCategories.find((c) => c.id === categoryId));
   // 묶음 전체 수정의 위쪽 VAT·세금계산서 체크 = 비과세가 아닌 줄의 값(누른 줄이 비과세 줄이어도 다른 줄의 부가세가 빠지지 않게)
   const groupFlags = isGroupEdit ? groupTaxFlags(initialGroup!, (t) => exemptCategory(t.category_id)) : null;
+  // 출장비 체크(117 SQL, 12/13) — 새 등록은 체크한 대로 보내고, 수정은 체크칸을 건드렸을 때만 보냄(안 건드리면 줄마다 원래 값 그대로 —
+  // 묶음 중 일부 줄만 출장비인 경우도 안 바뀜). 매출은 서버가 늘 해제.
+  const tripLines = isGroupEdit ? initialGroup! : initial ? [initial] : [];
+  const tripMixed = isGroupEdit && tripMark(initialGroup!) === "일부";
+  const [tripExpense, setTripExpense] = useState(() => tripLines.length > 0 && tripLines.every((l) => Boolean(l.is_trip_expense)));
+  const [tripTouched, setTripTouched] = useState(false);
+  const sendTrip = tripReady && (!initial || tripTouched);
   const router = useRouter();
   const confirm = useConfirm();
   const pending = useGlobalPending();
@@ -581,6 +593,7 @@ export function TransactionForm({
         amount: Number(li.subtotal) || 0,
         note1: v.note1 || null,
         note2: v.note2 || null,
+        ...(sendTrip ? { is_trip_expense: tripExpense } : {}),
       };
     }
 
@@ -601,6 +614,10 @@ export function TransactionForm({
       fd.append("amount", li.subtotal);
       fd.append("is_verified_ai", "on");
       fd.append("ocr_extracted_raw", ocrExtracted ? JSON.stringify(ocrExtracted) : "");
+      if (sendTrip) {
+        fd.append("is_trip_expense__shown", "1");
+        if (tripExpense) fd.append("is_trip_expense", "on");
+      }
       if (id) return pending.run(() => action(fd));
       // 새 등록 — 화면에서 정한 id로(이미 들어갔으면 서버가 다시 넣지 않음) → 연결이 끊기면 자동으로 다시 보냄
       fd.append(NEW_ID_FIELD, newIdKeeper.idsFor({ kind: "single", row: buildRow(li) }, 1)[0]);
@@ -820,6 +837,30 @@ export function TransactionForm({
             분류 대기 중
           </label>
         </div>
+        {tripReady && values.type === "매입" && (
+          <div className="flex flex-col gap-1">
+            <label className="text-xs font-medium text-slate-500">출장비</label>
+            <label
+              className={`flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+                tripExpense ? "bg-emerald-700 text-white" : "border border-slate-300 text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              <input
+                type="checkbox"
+                checked={tripExpense}
+                onChange={(e) => {
+                  setTripExpense(e.target.checked);
+                  setTripTouched(true);
+                }}
+                className="h-4 w-4"
+              />
+              출장비
+            </label>
+            {tripMixed && !tripTouched && (
+              <p className="text-xs text-slate-500">묶음 중 일부 줄만 출장비 — 그대로 두면 줄마다 그대로, 누르면 모든 줄이 같이 바뀜</p>
+            )}
+          </div>
+        )}
         <Field label="카테고리">
           {perLine ? (
             <PerLineNote />

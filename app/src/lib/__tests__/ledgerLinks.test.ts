@@ -16,3 +16,10 @@ test("수정 팝업 주소: 지금 목록 그대로 + editTx, 글자 검색이 �
     q: "가짜 볼트",
   });
 });
+
+test("수정 팝업 주소 — 출장 거르기·고른 출장 묶음도 그대로(12/13)", () => {
+  const href = ledgerEditHref({ year: 2026, month: "12", type: "", project_id: "", trip: "days", tripRun: "2026-12-03_2026-12-05" }, "t1");
+  assert.match(href, /trip=days/);
+  assert.match(href, /tripRun=2026-12-03_2026-12-05/);
+  assert.doesNotMatch(ledgerEditHref({ year: 2026, month: "12", type: "", project_id: "" }, "t1"), /trip/);
+});

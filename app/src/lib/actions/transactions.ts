@@ -38,6 +38,18 @@ function computeAmounts(type: string, amount: number, addVat: boolean) {
   return { purchase_amount: amount, purchase_vat: vat, sales_amount: 0, sales_vat: 0 };
 }
 
+// 출장비 체크(117 SQL) — 폼에 그 체크칸이 있었을 때만(표지 "is_trip_expense__shown") 저장. 117 실행 전 화면은 표지를 안 보내서
+// 칸이 없는 DB에 넣지 않음(넣으면 "칸 없음" 오류), 수정 화면에서 체크칸을 안 건드리면 표지가 없어 그대로 둠. 매출은 늘 해제.
+function tripExpenseFromForm(formData: FormData, type: string): { is_trip_expense?: boolean } {
+  if (!formData.has("is_trip_expense__shown")) return {};
+  return { is_trip_expense: type === "매입" && formData.get("is_trip_expense") === "on" };
+}
+
+// 여러 줄 저장 — 줄에 값이 있을 때만(undefined면 칸을 안 보냄 — 117 전·묶음 수정에서 안 건드린 체크)
+function tripExpenseFromRow(r: { type: string; is_trip_expense?: boolean }): { is_trip_expense?: boolean } {
+  return r.is_trip_expense === undefined ? {} : { is_trip_expense: r.type === "매입" && r.is_trip_expense };
+}
+
 export async function createTransactionRecord(formData: FormData) {
   const supabase = await createClient();
   const {
@@ -76,6 +88,7 @@ export async function createTransactionRecord(formData: FormData) {
     ocr_extracted_raw: ocrRaw ? JSON.parse(ocrRaw) : null,
     note1: String(formData.get("note1") ?? "") || null,
     note2: String(formData.get("note2") ?? "") || null,
+    ...tripExpenseFromForm(formData, type),
     created_by: user?.id ?? null,
   };
   const result = await insertOnce(
@@ -117,6 +130,7 @@ export async function updateTransactionRecord(formData: FormData) {
       needs_classification: formData.get("needs_classification") === "on",
       note1: String(formData.get("note1") ?? "") || null,
       note2: String(formData.get("note2") ?? "") || null,
+      ...tripExpenseFromForm(formData, type),
     })
     .eq("id", id);
 
@@ -143,6 +157,8 @@ export type BulkTransactionInput = {
   amount: number;
   note1: string | null;
   note2: string | null;
+  /** 출장비 체크(117 SQL) — 없으면(undefined) 칸을 안 보냄 */
+  is_trip_expense?: boolean;
   /** 화면에서 정한 새 id(lib/idempotentSave.ts) — 모든 줄에 있을 때만 그 id로 넣고, 이미 있으면 다시 넣지 않음(없으면 DB가 정함) */
   new_id?: string;
 };
@@ -208,6 +224,7 @@ export async function bulkImportTransactions(
     needs_classification: r.needs_classification,
     note1: r.note1,
     note2: r.note2,
+    ...tripExpenseFromRow(r),
     created_by: user?.id ?? null,
     // 묶지 않을 때는 칸을 아예 안 보냄 — 092 SQL 실행 전에도 등록이 깨지지 않게.
     ...(groupByDate?.get(r.trans_date)
@@ -277,6 +294,7 @@ export async function saveTransactionGroup(input: {
     needs_classification: r.needs_classification,
     note1: r.note1,
     note2: r.note2,
+    ...tripExpenseFromRow(r),
     payment_group_id: paymentGroupId,
   });
 
@@ -368,6 +386,21 @@ export async function bulkUpdateTransactionFields(formData: FormData) {
   if (ids.length === 0) return { error: "선택된 거래가 없습니다." };
   const { patch, fields } = bulkPatchFromForm((key) => (formData.has(key) ? String(formData.get(key) ?? "") : null));
   if (fields.length === 0) return { error: "바꿀 칸을 하나 이상 고르세요." };
+  // 출장비 체크는 매입만(12/13) — 매출이 섞여 있으면 아무것도 안 바꾸고 안내(일부만 바뀌어 헷갈리지 않게). 해제는 섞여도 됨.
+  if (patch.is_trip_expense === true) {
+    const supabase = await createClient();
+    try {
+      const rows = await fetchAllRowsIn<{ id: string; type: string }>(ids, (chunk, from, to) =>
+        supabase.from("transactions").select("id, type").in("id", chunk).order("id", { ascending: true }).range(from, to)
+      );
+      const sales = rows.filter((r) => r.type !== "매입").length;
+      if (sales > 0) {
+        return { error: `매출 거래 ${sales.toLocaleString("ko-KR")}건은 출장비로 표시할 수 없습니다 — 매입만 골라 다시 바꿔 주세요.` };
+      }
+    } catch (err) {
+      return { error: `거래를 확인하지 못해 바꾸지 않았습니다: ${err instanceof Error ? err.message : String(err)}` };
+    }
+  }
   if (needsExemptInvoiceCheck(patch)) {
     const supabase = await createClient();
     try {

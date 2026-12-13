@@ -77,6 +77,7 @@ export function TransactionBulkEditBar({
   const [categoryChoice, setCategoryChoice] = useState(KEEP); // KEEP · ""(선택 안함) · 카테고리 id
   const [paymentChoice, setPaymentChoice] = useState(KEEP); // KEEP · ""(선택 안함) · 결제수단 id
   const [invoiceChoice, setInvoiceChoice] = useState(KEEP); // KEEP · "1"(발행) · "0"(미발행)
+  const [tripChoice, setTripChoice] = useState(KEEP); // KEEP · "1"(출장비 체크) · "0"(해제) — 117 SQL 뒤에만(options.tripReady)
   const [itemName, setItemName] = useState("");
   const [error, setError] = useState<string | null>(null);
   // 한 화면에 칸이 둘 이상이어도(보고서 팝업 + 아래 표) 자동완성 목록 id가 겹치지 않게
@@ -100,6 +101,7 @@ export function TransactionBulkEditBar({
     setCategoryChoice(KEEP);
     setPaymentChoice(KEEP);
     setInvoiceChoice(KEEP);
+    setTripChoice(KEEP);
     setItemName("");
   }
 
@@ -162,6 +164,14 @@ export function TransactionBulkEditBar({
     }
     const item = itemName.trim();
     if (item) list.push({ field: "item_name", label: item, apply: (fd) => fd.set("item_name", item) });
+    if (options.tripReady && tripChoice !== KEEP) {
+      const trip = tripChoice;
+      list.push({
+        field: "trip_expense",
+        label: trip === "1" ? "체크(O)" : "해제",
+        apply: (fd) => fd.set("is_trip_expense", trip),
+      });
+    }
     return list;
   }
 
@@ -365,6 +375,22 @@ export function TransactionBulkEditBar({
                   <option value="0">미발행</option>
                 </select>
               </BulkRow>
+
+              {options.tripReady && (
+                <BulkRow label="출장비" changed={changing.has("trip_expense")}>
+                  <select
+                    value={tripChoice}
+                    onChange={(e) => setTripChoice(e.target.value)}
+                    aria-label="출장비"
+                    className={inlineFieldClass}
+                    title="출장비 체크는 매입만"
+                  >
+                    {keepOption}
+                    <option value="1">체크(O)</option>
+                    <option value="0">해제</option>
+                  </select>
+                </BulkRow>
+              )}
 
               <BulkRow label="품목" changed={changing.has("item_name")}>
                 <input

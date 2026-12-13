@@ -40,6 +40,8 @@ export default async function EditTransactionPage({ params }: { params: Promise<
   if (!tx) notFound();
   // 한 결제로 묶인 거래면 묶음 줄을 같이 열어 한꺼번에 수정(092 SQL 실행 전엔 칸이 없어 묶기 기능을 숨김).
   const groupingReady = hasPaymentGroupColumn([tx]);
+  // 117 SQL(거래 출장비 칸) — 불러온 거래에 칸이 있으면 실행된 것
+  const tripReady = "is_trip_expense" in tx;
   const { group, partOfGroup } = await loadPaymentGroupForEdit(supabase, tx);
 
   const siteOptions = (sites ?? []).map((s) => ({
@@ -65,6 +67,7 @@ export default async function EditTransactionPage({ params }: { params: Promise<
         initialGroup={group}
         partOfGroup={partOfGroup}
         groupingReady={groupingReady}
+          tripReady={tripReady}
         action={updateTransactionRecord}
       />
       <TransactionHistoryList transactionIds={group ? group.map((t) => t.id) : [tx.id]} />

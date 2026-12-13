@@ -4,6 +4,7 @@ import { one } from "@/lib/relations";
 import { TransactionForm } from "@/components/TransactionForm";
 import { createTransactionRecord } from "@/lib/actions/transactions";
 import { paymentGroupReady } from "@/lib/paymentGroup";
+import { tripExpenseReady } from "@/lib/tripExpenseLoad";
 
 export default async function NewTransactionPage() {
   const supabase = await createClient();
@@ -15,6 +16,7 @@ export default async function NewTransactionPage() {
     { data: expenseCategories },
     { data: rawClientRows },
     groupingReady,
+    tripReady,
   ] =
     await Promise.all([
       fetchAllData((from, to) =>
@@ -40,6 +42,7 @@ export default async function NewTransactionPage() {
       supabase.from("expense_categories").select("*").order("sort_order"),
       fetchAllRawClientNames(supabase),
       paymentGroupReady(supabase),
+      tripExpenseReady(supabase),
     ]);
 
   const siteOptions = (sites ?? []).map((s) => ({
@@ -62,6 +65,7 @@ export default async function NewTransactionPage() {
         paymentMethods={paymentMethods ?? []}
         expenseCategories={expenseCategories ?? []}
         groupingReady={groupingReady}
+        tripReady={tripReady}
         action={createTransactionRecord}
       />
     </div>

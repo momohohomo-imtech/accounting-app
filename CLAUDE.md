@@ -228,7 +228,7 @@
   대조(`hometaxReconcile`), 프로젝트 번호 순서(`projectCode`), 프로젝트 목록 상태 체크 저장(`projectStatusFilter`), 팝업 ESC 순서(`escapeStack`), 팝업 닫기 기록(`popupNavigation`), 메모 저장 확인(`unsavedChanges` — 떠나는 링크 판단·뒤로가기 되돌리기), 메모 한 장 엑셀(`memoExport`), 공사 작업 순서
   일정·예상(`workSequence`)·모아 보기(`workSequenceOverview`)·연도·현장 필터(`workSequenceFilter`), 고정지출 달 평균(`fixedExpense`), 고정지출 자동 등록 결제일·이번 달 상태·은행 겹침(`recurringExpense`), 자동 백업 실행 기록(`autoBackupStatus`), 저장 호출 실패 안내·자동으로 다시 보내기(`actionError`), 연결 끊김에 두 번 저장 막기(`idempotentSave`), 엑셀 장 이름 다듬기(`sheetName` — 거래처 이름에 "/" 등이 있으면 엑셀 받기가 아무 말 없이 안 됐음, `xlsxExport`가 모든 장에), 매입매출 위 반기 세금계산서(`taxInvoiceSummary`), 거래처별 이전 품목(`clientItemHistory`), 세무사 열람·올해 예상 매입(`taxReview`)·세무사 계정 대행구매 합계(`projectTxLoad`), 사업 첫해(`businessYear`), 중간 업체 수수료(`intermediaryFee`), 공구명세서 이름 [ ] 메모(`toolNameNote`), 공구명세서 합쳐서 새로 작성(`toolChecklistMerge`), 화성 반입반출증 양식 자리·엑셀 칸·선(`hwaseongPermit`), 같은 날 순서·한 번에 넣는 줄의 등록 시각·넣은 순서 id(`entryOrder`), 매입매출 등록 여러 날짜(`multiDate`), 등록 품목 줄마다 프로젝트·카테고리·결제수단(`transactionLines`), 목록 기본 순서(`listOrder`),
   매입매출장 글자 검색(`ledgerSearch`), 은행 거래 검색·금액 낱말·연·월별 색인·주소(`bankSearch`), 찾은 글자 강조(`searchHighlight`), SQL 실행 상태(`sqlStatus`), 파일 저장 공간(`storageUsage`), 메모장 구분(`memoCategories`), 거래 일괄
-  변경 나눠 바꾸기(`bulkUpdate`)·일괄 변경 칸(`transactionBulkEdit`), 챙길 거래 창(`transactionWatch`)·수정 팝업 주소(`ledgerLinks`), 은행 → 장부 올리기·등록 취소 판단(`bankLedger`), 크론 비밀값 비교(`cronAuth`), 로그인 안내 문구(`loginError`), 일용직 사용내역서 소계 묶음·N일째(`dailyWorkerStatement`), 일용직 사용내역 고르기·사용내역 비교(`dailyWorkerCompare`), 할 일 달력 날짜·순서·순서 바꾸기·지난 일·대시보드 할 일 창·1순위 정렬·113 전(`todos`), 앱 시작 화면(`startPage`), 알림 보낼 내용·결과 문구·기기 이름(`push`), 반복 할 일 날짜·만들 몫·예정·고친 뒤·해 넘김·1순위 입력(`todoRules`)·한 번에 만들기·그날 맨 아래·112 전·1순위 반복(`todoRuleLoad`), 한국 날짜·1월 1일 새벽(`kstDate`)의 검사가
+  변경 나눠 바꾸기(`bulkUpdate`)·일괄 변경 칸(`transactionBulkEdit`), 챙길 거래 창(`transactionWatch`)·수정 팝업 주소(`ledgerLinks`), 은행 → 장부 올리기·등록 취소 판단(`bankLedger`), 크론 비밀값 비교(`cronAuth`), 로그인 안내 문구(`loginError`), 일용직 사용내역서 소계 묶음·N일째(`dailyWorkerStatement`), 일용직 사용내역 고르기·사용내역 비교(`dailyWorkerCompare`), 할 일 달력 날짜·순서·순서 바꾸기·지난 일·대시보드 할 일 창·1순위 정렬·113 전(`todos`), 앱 시작 화면(`startPage`), 출장비 거르기·출장 묶음·합계·평균(`tripExpense`), 알림 보낼 내용·결과 문구·기기 이름(`push`), 반복 할 일 날짜·만들 몫·예정·고친 뒤·해 넘김·1순위 입력(`todoRules`)·한 번에 만들기·그날 맨 아래·112 전·1순위 반복(`todoRuleLoad`), 한국 날짜·1월 1일 새벽(`kstDate`)의 검사가
   `app/src/lib/__tests__/`에 있음. 별도 라이브러리 없이
   Node 내장 `node:test`로 .ts를 바로 실행(`app/scripts/test-hooks.mjs`가 `@/` 경로 연결).
   계산 함수를 새로 만들거나 화면 안에 있던 계산을 `lib/`로 옮기면 검사도 같이 추가할 것.
@@ -362,6 +362,16 @@
   "모든 연도에서 찾기 →". 표 위 한 줄에 지금 보는 범위·건수·입금·출금 합계(계좌 간 이체 몇 건 포함), 두 달 이상에 걸치면 연·월별 색인(해 → 달마다
   건수, 누르면 그 해·그 달로, 검색어 그대로). 찾은 글자·금액은 노란 바탕(`HighlightText` — `lib/searchHighlight.ts`, 사이가 빈칸뿐인 낱말은 한
   덩어리). 필터를 바꿔도 검색어가 남게 은행 주소는 `bankListHref`로만. 계산은 `lib/bankSearch.ts`로만.
+- **출장비**(12/13 사용자 요청 "출장비 평균값" → "매입장에 출장비 항목을 만들고 체크 · 매입매출 내역서에 출장비 O · 매입장 색인에 출장일 지출 날짜
+  보기", 사용자 결정 "출장일 = 작업일지에서 출장 체크한 날의 거래 전부(ⓐ)" + "평균은 출장일에 찍힌 출장비 체크 거래만 — 같은 날 출장비 외 항목도
+  있으니", 117 SQL `transactions.is_trip_expense` 새 칸만): 거래 등록·수정(매입만 "출장비" 체크 — 수정은 건드렸을 때만 보냄, 묶음 중 일부만 체크면
+  그대로 두면 줄마다 그대로; 폼은 `is_trip_expense__shown` 표지, 여러 줄은 값이 있을 때만 — 117 전엔 칸을 안 보냄), 매입매출장 "출장비" 칸(O·묶음은
+  "일부")·엑셀, 일괄 변경 "출장비 체크(O)/해제"(매출이 섞이면 체크는 막고 안내). 매입매출장 "출장일만"(`?trip=days` — 거래일이 출장일인 거래 전부, 출장일 =
+  `trip_log_days` 날짜, 위에 출장 묶음 목록 — 이어진 날 = 한 묶음, 누르면 `tripRun=시작_끝`)·"출장비만"(`?trip=fee` — 날짜 상관없이, 출장일 밖 건수 안내),
+  상단 합계·필터된 금액·표·엑셀·수정 팝업 주소(`ledgerEditHref`)가 같은 거르기(한 결제 묶음은 한 줄만 맞아도 묶음째), 세무사 계정은 거르기 없음. 보고서
+  출장 현황 맨 위 출장비 합계와 출장 1회당(이어진 날 1회)·하루당·1인 1일당(연인원) — 출장일에 찍힌 출장비 체크 매입만(부가세·외상 미정산 포함), 출장일
+  밖 출장비는 평균에서 빼고 안내. 계산은 `lib/tripExpense.ts`로만, 117 확인·보고서 조회 `lib/tripExpenseLoad.ts`. 잠근 해(097 트리거는 신고 칸만)도
+  출장비 체크는 됨. 117 실행 전엔 칸·체크·출장비만·평균 숨김(출장일만은 됨).
 - **메모장 구분**(11/8 사용자 요청 "구분을 추가·수정할 수 있게", 104 SQL `memo_categories` — 이름·색·순서, 사용자 결정 "구분 관리 칸" +
   "메모가 남은 구분은 삭제 막기"): 메모에는 구분 이름(글자)이 그대로 저장되고 목록은 메모장 "구분 관리"(지출카테고리처럼 `CreatePanel` +
   `EntityTable`, `lib/actions/memoCategories.ts`)에서 추가·이름/색/순서 바꾸기·삭제. 이름 바꾸기는 DB 함수 `rename_memo_category`로 구분과 그

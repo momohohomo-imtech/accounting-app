@@ -51,6 +51,7 @@ import {
   type TripDayRow,
 } from "@/lib/tripLog";
 import { loadTripProjectDocs } from "@/lib/tripLogDocs";
+import { loadTripExpenseRows } from "@/lib/tripExpenseLoad";
 import { tripProjectRows } from "@/lib/tripOverview";
 import { TripOverviewReport } from "@/components/TripOverviewReport";
 import { parseMonthRange } from "@/lib/monthRange";
@@ -730,7 +731,7 @@ export default async function ReportsPage({
     ? `${selectedYear}-${pad(unassignedMonthNum)}-${pad(uEndDay)}`
     : `${selectedYear}-12-31`;
 
-  const [wlRows, { data: wlSites }, unassignedLogRows, { data: wlChecks }, tripOverview] = await Promise.all([
+  const [wlRows, { data: wlSites }, unassignedLogRows, { data: wlChecks }, tripOverview, tripExpense] = await Promise.all([
     // 내용이 빈 줄은 앞 줄 내용을 이어받아서 그 해 1월 1일부터 가져옴 — 세는 건 wlStart~wlEnd 안의 줄만.
     fetchAllRows<WorkLog>((from, to) =>
       supabase
@@ -762,6 +763,8 @@ export default async function ReportsPage({
       end: `${selectedYear}-12-31`,
       periodLabel: `${selectedYear}년`,
     }),
+    // 출장비(117 SQL, 12/13) — 그 해 출장비로 체크한 거래(출장 현황 합계·평균)
+    loadTripExpenseRows(supabase, selectedYear),
   ]);
 
   const wlRowsFiltered = wlSite ? wlRows.filter((r) => r.site_id === wlSite) : wlRows;
@@ -1610,7 +1613,7 @@ export default async function ReportsPage({
               팝업에서 &lsquo;출장&rsquo;을 체크한 날이 여기에 모입니다.
             </p>
           ) : (
-            <TripOverviewReport docs={tripOverview.docs} year={selectedYear} />
+            <TripOverviewReport docs={tripOverview.docs} year={selectedYear} tripExpense={tripExpense} />
           )}
         </CollapsibleSection>
 

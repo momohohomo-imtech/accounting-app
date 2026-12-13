@@ -93,6 +93,8 @@ export type Transaction = {
   payment_type: "immediate" | "credit";
   is_verified_ai: boolean;
   needs_classification: boolean;
+  // 출장비 체크(117 SQL — 실행 전엔 칸이 없음, lib/tripExpense.ts)
+  is_trip_expense?: boolean;
   receipt_image_url: string | null;
   ocr_extracted_raw: unknown;
   note1: string | null;
