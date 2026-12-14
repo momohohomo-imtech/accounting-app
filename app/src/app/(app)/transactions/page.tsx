@@ -38,6 +38,20 @@ import { getCurrentRole } from "@/lib/currentRole";
 import { isYearLocked, loadLockedYears, type LockedYear } from "@/lib/yearLock";
 import { nowKst } from "@/lib/kstDate";
 import { taxInvoiceHalfSummary, type HalfInvoiceTotals, type TaxInvoiceHalfSummary, type TaxInvoiceRow } from "@/lib/taxInvoiceSummary";
+import { tripExpenseReady } from "@/lib/tripExpenseLoad";
+import {
+  applyTripFilter,
+  applyTripRun,
+  parseTripFilter,
+  parseTripRun,
+  tripDateSet,
+  tripRunCounts,
+  tripRunKey,
+  tripRunLabel,
+  tripRuns,
+  type TripDayLite,
+  type TripFilter,
+} from "@/lib/tripExpense";
 
 const TABS = [
   { key: "list", label: "매입매출" },
@@ -68,10 +82,14 @@ export default async function TransactionsPage({
     showItem?: string;
     showMemo?: string;
     q?: string;
+    // 출장일만 보기(days)·출장비만(fee)과 고른 출장 묶음(12/13 — lib/tripExpense.ts)
+    trip?: string;
+    tripRun?: string;
   }>;
 }) {
   const { tab, year, month, type, project_id, payment_method_id, editTx, showProject, showCategory, showItem, showMemo, q } =
     await searchParams;
+  const sp = await searchParams;
   // 세무사 계정은 매입매출장(매입매출 목록)만 — 다른 탭·등록·수정 없이 읽기만(사용자 요청 10/28, 미들웨어에서도 막음).
   const ledgerOnly = (await getCurrentRole()) === "tax_agent";
   const active = ledgerOnly ? "list" : (tab ?? "list");
@@ -86,6 +104,8 @@ export default async function TransactionsPage({
     if (project_id) p.set("project_id", project_id);
     if (payment_method_id) p.set("payment_method_id", payment_method_id);
     if (q?.trim()) p.set("q", q.trim());
+    if (!ledgerOnly && parseTripFilter(sp.trip)) p.set("trip", parseTripFilter(sp.trip));
+    if (!ledgerOnly && parseTripFilter(sp.trip) === "days" && parseTripRun(sp.tripRun)) p.set("tripRun", sp.tripRun!);
     const qs = p.toString();
     return qs ? `/transactions?${qs}` : "/transactions";
   })();
@@ -94,7 +114,19 @@ export default async function TransactionsPage({
   const invoiceYear = year ? Number(year) : nowKst().year;
   const [totals, invoiceHalves] =
     active === "list"
-      ? await Promise.all([fetchTransactionTotals({ year, month, type, project_id, payment_method_id, q }), fetchTaxInvoiceHalves(invoiceYear)])
+      ? await Promise.all([
+          fetchTransactionTotals({
+            year,
+            month,
+            type,
+            project_id,
+            payment_method_id,
+            q,
+            trip: ledgerOnly ? "" : sp.trip,
+            tripRun: ledgerOnly ? "" : sp.tripRun,
+          }),
+          fetchTaxInvoiceHalves(invoiceYear),
+        ])
       : [null, null];
   const tabs = ledgerOnly || (await recurringTableReady(await createClient())) ? TABS : TABS.filter((t) => t.key !== "fixed");
 
@@ -143,6 +175,8 @@ export default async function TransactionsPage({
           showItem={showItem}
           showMemo={showMemo}
           readOnly={ledgerOnly}
+          trip={ledgerOnly ? "" : sp.trip}
+          tripRun={ledgerOnly ? "" : sp.tripRun}
         />
       )}
 
@@ -211,6 +245,42 @@ const loadLedgerTransactions = cache(
   }
 );
 
+// 출장 간 날짜(작업일지에서 출장을 체크한 날 — 출장일지 trip_log_days, 090 SQL) — 매입매출장 "출장일만 보기"(12/13). 표가 없으면 missing.
+const loadLedgerTripDays = cache(async (start: string, end: string): Promise<{ days: TripDayLite[]; missing: boolean }> => {
+  const supabase = await createClient();
+  try {
+    const rows = await fetchAllRows<{ work_date: string; staff_count: number; helper_count: number; projects: unknown }>((from, to) =>
+      supabase
+        .from("trip_log_days")
+        .select("id, work_date, staff_count, helper_count, projects(name)")
+        .gte("work_date", start)
+        .lte("work_date", end)
+        .order("work_date", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, to)
+    );
+    return {
+      days: rows.map((r) => ({
+        work_date: r.work_date,
+        staff_count: r.staff_count,
+        helper_count: r.helper_count,
+        projectName: (one(r.projects as { name: string } | { name: string }[] | null) as { name: string } | undefined)?.name ?? null,
+      })),
+      missing: false,
+    };
+  } catch {
+    return { days: [], missing: true };
+  }
+});
+
+// 출장 거르기(12/13) — days: 출장 간 날 거래 전부(+ 고른 출장 묶음), fee: 출장비 체크한 거래
+async function applyLedgerTrip<T extends Transaction>(rows: T[], filter: TripFilter, tripRun: string | undefined, start: string, end: string) {
+  if (!filter) return rows;
+  const { days } = filter === "days" ? await loadLedgerTripDays(start, end) : { days: [] };
+  const filtered = applyTripFilter(rows, filter, tripDateSet(days));
+  return filter === "days" ? applyTripRun(filtered, parseTripRun(tripRun)) : filtered;
+}
+
 // 그 해 세금계산서 발행 거래(외상 미정산 포함 — 부가세와 같은 세금계산서 기준, lib/taxInvoiceSummary.ts)
 async function fetchTaxInvoiceHalves(year: number): Promise<TaxInvoiceHalfSummary> {
   const supabase = await createClient();
@@ -267,6 +337,8 @@ async function fetchTransactionTotals({
   project_id,
   payment_method_id,
   q,
+  trip,
+  tripRun,
 }: {
   year?: string;
   month?: string;
@@ -274,14 +346,16 @@ async function fetchTransactionTotals({
   project_id?: string;
   payment_method_id?: string;
   q?: string;
+  trip?: string;
+  tripRun?: string;
 }) {
   const { year: currentYear, month: currentMonth } = nowKst();
   const selectedYear = year ? Number(year) : currentYear;
   const selectedMonth = month ?? "current";
   const { start, end } = monthRange(selectedYear, selectedMonth, currentMonth);
   const { rows } = await loadLedgerTransactions(start, end, type ?? "", project_id ?? "", payment_method_id ?? "");
-  // 글자 검색(?q=)을 했으면 상단 합계도 검색된 거래만(목록과 같게, lib/ledgerSearch.ts)
-  const visible = applyLedgerSearch(rows, q);
+  // 글자 검색(?q=)·출장 거르기(?trip=)를 했으면 상단 합계도 그 거래만(목록과 같게, lib/ledgerSearch.ts·lib/tripExpense.ts)
+  const visible = await applyLedgerTrip(applyLedgerSearch(rows, q), parseTripFilter(trip), tripRun, start, end);
 
   return {
     purchase: visible.reduce((s, t) => s + t.purchase_amount + t.purchase_vat, 0),
@@ -301,6 +375,8 @@ async function TransactionListSection({
   showItem,
   showMemo,
   readOnly = false,
+  trip,
+  tripRun,
 }: {
   year?: string;
   month?: string;
@@ -314,6 +390,8 @@ async function TransactionListSection({
   showMemo?: string;
   // 세무사 계정 — 장부만(메모·엑셀 일괄 등록·체크·수정·삭제 없이).
   readOnly?: boolean;
+  trip?: string;
+  tripRun?: string;
 }) {
   const columnVisibility = {
     showProject: showProject !== "0",
@@ -368,13 +446,28 @@ async function TransactionListSection({
     readOnly ? Promise.resolve(null) : loadTransactionWatch(supabase),
     getCurrentRole(),
   ]);
+  // 출장비(117 SQL)·출장일(출장일지 표) — 세무사 계정은 안 씀(출장일지를 못 읽음)
+  const [tripReady, tripDaysLoad] = readOnly
+    ? [false, { days: [] as TripDayLite[], missing: true }]
+    : await Promise.all([tripExpenseReady(supabase), loadLedgerTripDays(start, end)]);
+  const tripFilter: TripFilter = readOnly ? "" : parseTripFilter(trip);
+  const effectiveTrip: TripFilter = tripFilter === "fee" && !tripReady ? "" : tripFilter === "days" && tripDaysLoad.missing ? "" : tripFilter;
+  const tripRunValue = effectiveTrip === "days" && parseTripRun(tripRun) ? tripRun! : "";
   // 📌 올리기·빼기·메모는 관리자·직원만(조회 전용은 창을 보기만)
   const canEditWatch = role === "admin" || role === "staff";
   const watchEntries = watch ? buildWatchEntries(watch.rows) : [];
   const yearLocked = isYearLocked(locks.years, selectedYear);
   // 글자 검색(?q=, 11/7) — 고른 기간·필터의 거래 안에서 거래처·품목·메모 등으로 거름(한 결제 묶음은 묶음째)
   const searchText = q?.trim() ?? "";
-  const transactions = applyLedgerSearch(periodTransactions, searchText);
+  const searched = applyLedgerSearch(periodTransactions, searchText);
+  // 출장일만 보기(12/13 사용자 요청 "작업일지에서 출장 체크한 날짜 내역 보기" — 출장 간 날 거래 전부, 사용자 결정 ⓐ)·출장비만
+  const tripDates = tripDateSet(tripDaysLoad.days);
+  const tripFiltered = applyTripFilter(searched, effectiveTrip, tripDates);
+  const transactions = effectiveTrip === "days" ? applyTripRun(tripFiltered, parseTripRun(tripRunValue)) : tripFiltered;
+  const runs = effectiveTrip === "days" ? tripRuns(tripDaysLoad.days) : [];
+  const runCounts = tripRunCounts(runs, tripFiltered);
+  // 출장비만 — 출장일이 아닌 날 출장비(출장 현황 평균에서 빠짐) 안내
+  const feeOutside = effectiveTrip === "fee" ? transactions.filter((t) => t.is_trip_expense && !tripDates.has(t.trans_date)).length : 0;
   const shownRowCount = groupLedgerRows(transactions).length;
 
   // 092 SQL 실행 전에는 거래에 묶음 번호 칸이 없음 → 묶기 버튼을 숨김(거래가 없으면 고를 것도 없어서 상관없음).
@@ -411,10 +504,23 @@ async function TransactionListSection({
       payment_method_id: payment_method_id ?? "",
     });
     if (searchText) p.set("q", searchText);
+    if (effectiveTrip) p.set("trip", effectiveTrip);
+    if (tripRunValue) p.set("tripRun", tripRunValue);
     if (value) p.set(key, value);
     else p.delete(key);
+    // 출장 거르기를 바꾸면 고른 출장 묶음은 풂
+    if (key === "trip") p.delete("tripRun");
     return `/transactions?${p.toString()}`;
   }
+  const listParams = {
+    year: selectedYear,
+    month: selectedMonth,
+    type: type ?? "",
+    project_id: project_id ?? "",
+    q: searchText,
+    trip: effectiveTrip,
+    tripRun: tripRunValue,
+  };
 
   const selectedProjectNode = project_id ? projectNodes.find((p) => p.id === project_id) : undefined;
   const showWatchPanel = Boolean(watch?.ready && (watchEntries.length > 0 || watch.error));
@@ -436,9 +542,38 @@ async function TransactionListSection({
             </Pill>
           ))}
         </div>
+        {!readOnly && (!tripDaysLoad.missing || tripReady) && (
+          <div className="flex gap-1 print:hidden" title="출장일 = 작업일지에서 출장을 체크한 날">
+            {!tripDaysLoad.missing && (
+              <Pill href={withParam("trip", effectiveTrip === "days" ? "" : "days")} active={effectiveTrip === "days"}>
+                출장일만
+              </Pill>
+            )}
+            {tripReady && (
+              <Pill href={withParam("trip", effectiveTrip === "fee" ? "" : "fee")} active={effectiveTrip === "fee"}>
+                출장비만
+              </Pill>
+            )}
+          </div>
+        )}
         <LedgerSearchBox key={searchText} initial={searchText} />
-        <TransactionExportButtons transactions={transactions as Transaction[]} />
+        <TransactionExportButtons transactions={transactions as Transaction[]} tripReady={tripReady} />
       </div>
+      {effectiveTrip === "days" && (
+        <TripRunIndex
+          runs={runs.map((r, i) => ({ key: tripRunKey(r), label: tripRunLabel(r), count: runCounts[i] }))}
+          active={tripRunValue}
+          hrefFor={(key) => {
+            const base = withParam("trip", "days");
+            return key ? `${base}&tripRun=${encodeURIComponent(key)}` : base;
+          }}
+        />
+      )}
+      {effectiveTrip === "fee" && feeOutside > 0 && (
+        <p className="text-xs text-slate-500 print:hidden">
+          출장일이 아닌 날 출장비 {feeOutside.toLocaleString("ko-KR")}건 — 보고서 출장 현황의 출장비 평균에는 출장일에 찍힌 출장비만 들어감
+        </p>
+      )}
       {/* 위쪽 정리(11/11 사용자 "화면 정리" → 11/26 사용자 "메모·챙길 거래를 왼쪽으로, 폭 크게 — 어차피 아무것도 없는 공간"): 고르는
           칸·검색·인쇄·엑셀은 위 줄, 그 아래 필터된 전체 금액, 그 아래 메모칸 + 바로 아래 챙길 거래 창(왼쪽부터 아래 표와 같은 전체 폭 —
           예전엔 오른쪽에 34~40rem 폭이라 왼쪽이 비고 창의 거래 이름이 잘렸음). 노트북 폭(xl)보다 좁으면 메모칸 → 창 → 금액 줄 순서(예전 그대로). */}
@@ -455,6 +590,11 @@ async function TransactionListSection({
               · 검색 &ldquo;{searchText}&rdquo; {shownRowCount.toLocaleString("ko-KR")}건
             </span>
           )}
+          {effectiveTrip && (
+            <span className="ml-2 font-medium text-emerald-800">
+              · {effectiveTrip === "days" ? (tripRunValue ? "고른 출장 묶음" : "출장일만") : "출장비만"} {shownRowCount.toLocaleString("ko-KR")}건
+            </span>
+          )}
         </p>
         {!readOnly && (
           <div className="order-first w-full space-y-2 print:hidden xl:order-none">
@@ -469,7 +609,7 @@ async function TransactionListSection({
             {showWatchPanel && watch && (
               <TransactionWatchPanel
                 entries={watchEntries}
-                listParams={{ year: selectedYear, month: selectedMonth, type: type ?? "", project_id: project_id ?? "", q: searchText }}
+                listParams={listParams}
                 canEdit={canEditWatch}
                 error={watch.error}
                 currentYear={currentYear}
@@ -492,14 +632,23 @@ async function TransactionListSection({
           clients={importClients ?? []}
           categories={importExpenseCategories ?? []}
           paymentMethods={importPaymentMethods ?? []}
-          listParams={{ year: selectedYear, month: selectedMonth, type: type ?? "", project_id: project_id ?? "", q: searchText }}
-          emptyText={searchText ? `“${searchText}” 검색에 맞는 거래가 없습니다.` : undefined}
+          listParams={listParams}
+          emptyText={
+            searchText
+              ? `“${searchText}” 검색에 맞는 거래가 없습니다.`
+              : effectiveTrip === "days"
+                ? "이 기간 출장일에 찍힌 거래가 없습니다."
+                : effectiveTrip === "fee"
+                  ? "이 기간 출장비로 체크한 거래가 없습니다."
+                  : undefined
+          }
           groupingReady={groupingReady}
           paidDateById={paidDateById}
           readOnly={readOnly}
           watchReady={Boolean(watch?.ready && !watch.error) && canEditWatch}
           watchEntries={watchEntries}
           currentYear={currentYear}
+          tripReady={tripReady}
           {...columnVisibility}
         />
       </Card>
@@ -530,6 +679,45 @@ async function TransactionListSection({
             expenseCategories={importExpenseCategories ?? []}
           />
         </Card>
+      )}
+    </div>
+  );
+}
+
+// 출장일만 보기의 출장 묶음 목록(12/13) — 이어진 출장 날짜 = 한 묶음, 누르면 그 기간 거래만(최근 묶음이 위). 12개 넘으면 접어 둠.
+function TripRunIndex({
+  runs,
+  active,
+  hrefFor,
+}: {
+  runs: { key: string; label: string; count: number }[];
+  active: string;
+  hrefFor: (key: string) => string;
+}) {
+  if (runs.length === 0) {
+    return <p className="text-sm text-slate-500 print:hidden">이 기간에는 작업일지에서 출장을 체크한 날이 없습니다.</p>;
+  }
+  const chip = (r: { key: string; label: string; count: number }) => (
+    <Pill key={r.key} href={hrefFor(r.key)} active={active === r.key}>
+      {r.label} <span className="tabular-nums opacity-70">({r.count.toLocaleString("ko-KR")}건)</span>
+    </Pill>
+  );
+  const head = runs.slice(0, 12);
+  const rest = runs.slice(12);
+  return (
+    <div className="space-y-1.5 print:hidden">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="text-xs font-medium text-slate-500">출장 묶음</span>
+        <Pill href={hrefFor("")} active={!active}>
+          전체
+        </Pill>
+        {head.map(chip)}
+      </div>
+      {rest.length > 0 && (
+        <details className="group">
+          <summary className="cursor-pointer text-xs text-brand">출장 묶음 {rest.length}개 더 보기</summary>
+          <div className="mt-1.5 flex flex-wrap gap-1.5">{rest.map(chip)}</div>
+        </details>
       )}
     </div>
   );

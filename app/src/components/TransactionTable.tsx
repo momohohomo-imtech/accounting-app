@@ -26,6 +26,7 @@ import { useConfirm } from "@/components/ConfirmProvider";
 import { TransactionBulkEditBar } from "@/components/TransactionBulkEditBar";
 import { bulkClientNameOptions, type BulkField, type TransactionBulkOptions } from "@/lib/transactionBulkEdit";
 import { ledgerEditHref, type LedgerListParams } from "@/lib/ledgerLinks";
+import { tripMark } from "@/lib/tripExpense";
 
 type SortKey =
   | "trans_date"
@@ -37,6 +38,7 @@ type SortKey =
   | "memo"
   | "payment_method"
   | "tax_invoice"
+  | "trip"
   | "amount";
 
 const ALL_COLUMNS: { key: SortKey; label: string }[] = [
@@ -49,6 +51,8 @@ const ALL_COLUMNS: { key: SortKey; label: string }[] = [
   { key: "memo", label: "메모" },
   { key: "payment_method", label: "결제방식" },
   { key: "tax_invoice", label: "세금계산서" },
+  // 출장비 체크(117 SQL, 12/13) — 실행 전엔 칸 없음(tripReady)
+  { key: "trip", label: "출장비" },
   { key: "amount", label: "금액" },
 ];
 
@@ -82,6 +86,8 @@ function sortValue(t: Transaction, key: SortKey): string | number {
       return t.payment_methods?.name ?? "";
     case "tax_invoice":
       return t.tax_invoice_issued ? 1 : 0;
+    case "trip":
+      return t.is_trip_expense ? 1 : 0;
     case "amount":
       return transactionTotal(t);
   }
@@ -104,6 +110,8 @@ function groupHead(lines: Transaction[]): Transaction {
     purchase_amount: total("purchase_amount"),
     purchase_vat: total("purchase_vat"),
     tax_invoice_issued: lines.some((l) => l.tax_invoice_issued),
+    // 정렬용(하나라도 출장비면 위로) — 칸 글자는 tripMark(모두면 O, 일부면 "일부")
+    is_trip_expense: lines.some((l) => l.is_trip_expense),
     needs_classification: lines.every((l) => l.needs_classification),
     item_name: summaryLabel(lines.map((l) => l.item_name ?? "-"), "건"),
     // 묶음 줄의 메모 = 줄마다 다른 메모를 한 번씩(펼치면 줄마다 자기 메모).
@@ -148,6 +156,7 @@ export function TransactionTable({
   watchReady = false,
   watchEntries = NO_WATCH,
   currentYear = 0,
+  tripReady = false,
 }: {
   transactions: Transaction[];
   projectNodes: ProjectTreeNode[];
@@ -173,13 +182,16 @@ export function TransactionTable({
   watchEntries?: WatchEntry[];
   // 확인창 날짜를 창 줄처럼(올해면 월-일만)
   currentYear?: number;
+  // 117 SQL(거래 출장비 칸)을 실행했으면 "출장비" 칸(O)·일괄 변경 출장비
+  tripReady?: boolean;
 }) {
   const COLUMNS = ALL_COLUMNS.filter(
     (c) =>
       (c.key !== "project" || showProject) &&
       (c.key !== "category" || showCategory) &&
       (c.key !== "item_name" || showItem) &&
-      (c.key !== "memo" || showMemo)
+      (c.key !== "memo" || showMemo) &&
+      (c.key !== "trip" || tripReady)
   );
   // 수정 팝업 주소 — 지금 목록(검색 포함) 그대로(lib/ledgerLinks.ts, "챙길 거래" 창과 같이 씀)
   function editHrefFor(id: string) {
@@ -210,8 +222,9 @@ export function TransactionTable({
       paymentMethods,
       projectNodes,
       rawClientNames: bulkClientNameOptions([], transactions.map((t) => t.client_name_raw)),
+      tripReady,
     }),
-    [clients, categories, paymentMethods, projectNodes, transactions]
+    [clients, categories, paymentMethods, projectNodes, transactions, tripReady]
   );
 
   // 한 결제 묶음에서 줄마다 다르던 프로젝트·품목명을 한 값으로 덮으면 나눠 둔 게 사라짐 — 묶음 줄을 체크하면 그 묶음의
@@ -504,6 +517,21 @@ export function TransactionTable({
     );
   }
 
+  // 출장비 칸 — O(출장비)·일부(묶음 중 몇 줄만)
+  function tripCell(mark: string) {
+    return (
+      <Td className="whitespace-nowrap pr-4 text-center">
+        {mark === "O" ? (
+          <span className="font-semibold text-emerald-700">O</span>
+        ) : mark ? (
+          <span className="text-xs text-emerald-700">{mark}</span>
+        ) : (
+          <span className="text-slate-300">-</span>
+        )}
+      </Td>
+    );
+  }
+
   // 거래 한 줄(묶음 한 줄 포함)의 날짜~금액 칸. 묶음 줄은 lead(펼치기 버튼)·firstDate(날짜가 여럿이면 처음 날짜 — "처음~마지막"
   // 으로 표시)·typeExtra("N건 묶음")·methodExtra("MM-DD 정산")를 넘김.
   function mainCells(
@@ -513,7 +541,15 @@ export function TransactionTable({
       firstDate,
       typeExtra,
       methodExtra,
-    }: { lead?: React.ReactNode; firstDate?: string; typeExtra?: React.ReactNode; methodExtra?: React.ReactNode } = {}
+      trip,
+    }: {
+      lead?: React.ReactNode;
+      firstDate?: string;
+      typeExtra?: React.ReactNode;
+      methodExtra?: React.ReactNode;
+      // 묶음 줄은 줄들로 정한 표시(모두 O·일부)
+      trip?: string;
+    } = {}
   ) {
     const range = firstDate && firstDate !== t.trans_date;
     return (
@@ -563,6 +599,7 @@ export function TransactionTable({
         <Td className="whitespace-nowrap pr-4">
           {t.tax_invoice_issued ? <Badge variant="emerald">발행</Badge> : <span className="text-slate-300">-</span>}
         </Td>
+        {tripReady && tripCell(trip ?? tripMark([t]))}
         <Td className={cx("whitespace-nowrap pr-4 text-right font-medium", transactionTotal(t) < 0 ? "text-red-600" : "text-slate-900")}>
           {formatWon(transactionTotal(t))}
         </Td>
@@ -588,6 +625,7 @@ export function TransactionTable({
         {showMemo && memoCell(t)}
         <Td className="pr-4" />
         <Td className="pr-4" />
+        {tripReady && tripCell(tripMark([t]))}
         <Td className={cx("whitespace-nowrap pr-4 text-right", transactionTotal(t) < 0 ? "text-red-600" : "text-slate-700")}>
           {formatWon(transactionTotal(t))}
         </Td>
@@ -637,7 +675,7 @@ export function TransactionTable({
 
       {/* xl:min-w-0 — 휴대폰·좁은 화면은 칸을 안 우겨넣고 옆으로 넘기지만(1020px), 가로 1280 노트북에선 상자(약 930px)보다
           조금 넓어서 맨 오른쪽 수정·삭제가 가려졌음 → 1280부터는 상자 폭에 맞춰 긴 글자를 줄바꿈 */}
-      <Table stickyHeader className={cx("sticky-col-table xl:min-w-0", showMemo ? "min-w-[1100px]" : "min-w-[1020px]")}>
+      <Table stickyHeader className={cx("sticky-col-table xl:min-w-0", showMemo ? (tripReady ? "min-w-[1160px]" : "min-w-[1100px]") : tripReady ? "min-w-[1080px]" : "min-w-[1020px]")}>
         <THead>
           {!readOnly && (
             <th className="w-8 pb-2 pr-2">
@@ -719,6 +757,7 @@ export function TransactionTable({
                     methodExtra: paidDate ? (
                       <span className="mt-0.5 block text-[11px] text-slate-500">{formatDate(paidDate).slice(5)} 정산</span>
                     ) : undefined,
+                    trip: tripMark(item.lines),
                   })}
                   {actionsCell(
                     item.lines[0].id,

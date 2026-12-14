@@ -30,10 +30,10 @@ const nodes = [
   node("p4", 2026, "s1", "가짜 현장 가", "가짜 원청"),
 ];
 
-test("바꿀 수 있는 칸 = 6가지(11/26 세금계산서 추가, 금액·날짜 없음)", () => {
+test("바꿀 수 있는 칸 = 7가지(11/26 세금계산서, 12/13 출장비 — 117 SQL 뒤에만 보임, 금액·날짜 없음)", () => {
   assert.deepEqual(
     BULK_FIELDS.map((f) => f.label),
-    ["프로젝트", "거래처", "카테고리", "결제방식", "세금계산서", "품목"]
+    ["프로젝트", "거래처", "카테고리", "결제방식", "세금계산서", "품목", "출장비"]
   );
 });
 
@@ -140,4 +140,15 @@ test("비과세 카테고리 + 세금계산서 발행이 되는 거래는 막음
     "비과세 카테고리 거래 5건은 세금계산서 발행으로 바꿀 수 없습니다(비과세는 세금계산서 없음) — 11-03 가짜 일당, 11-03 가짜 일당, 11-03 가짜 일당 외 2건. 그 거래를 빼고 다시 바꿔 주세요."
   );
   assert.match(exemptInvoiceMessage([rows[1]], { category_id: "cat-pay" }), /^세금계산서 발행인 거래 1건은 비과세 카테고리로 바꿀 수 없습니다 — 11-04 가짜 철근\. 세금계산서를 "미발행"으로/);
+});
+
+test("일괄 변경 출장비(12/13) — 체크·해제·그대로", async () => {
+  const { bulkPatchFromForm, bulkChangesConfirmText } = await import("@/lib/transactionBulkEdit");
+  const on = bulkPatchFromForm((k) => (k === "is_trip_expense" ? "1" : null));
+  assert.deepEqual(on, { patch: { is_trip_expense: true }, fields: ["trip_expense"] });
+  const off = bulkPatchFromForm((k) => (k === "is_trip_expense" ? "0" : null));
+  assert.equal(off.patch.is_trip_expense, false);
+  assert.deepEqual(bulkPatchFromForm(() => null).fields, []);
+  assert.match(bulkChangesConfirmText(3, [{ field: "trip_expense", label: "체크(O)" }]), /· 출장비 → 체크\(O\)/);
+  assert.match(bulkChangesConfirmText(3, [{ field: "trip_expense", label: null }]), /· 출장비 → 해제/);
 });

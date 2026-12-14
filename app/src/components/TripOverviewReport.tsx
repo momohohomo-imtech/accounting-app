@@ -17,6 +17,9 @@ import { TripLogPopup } from "@/components/TripLogPopup";
 import { Button } from "@/components/ui/Button";
 import { inlineFieldClass } from "@/components/ui/field";
 import { cx } from "@/lib/cx";
+import { formatWon } from "@/lib/format";
+import { tripExpenseStats } from "@/lib/tripExpense";
+import type { TripExpenseRow } from "@/lib/tripExpenseLoad";
 
 type View = "project" | "client" | "site";
 const VIEWS: { key: View; label: string }[] = [
@@ -237,7 +240,16 @@ function GroupTable({ rows, label, onPick }: { rows: TripGroupRow[]; label: stri
 
 // 보고서 "출장 현황" — 출장일지(작업일지 팝업에서 "출장"을 체크한 날)를 한 해 단위로 한눈에. 맨 위 기간(월)을 고르면
 // 숫자칸·표가 그 달로 바뀌고(막대를 눌러도 같음), 월별 막대·달력은 늘 한 해 전체를 보여주고 고른 달만 진하게.
-export function TripOverviewReport({ docs, year }: { docs: TripProjectDoc[]; year: number }) {
+export function TripOverviewReport({
+  docs,
+  year,
+  tripExpense,
+}: {
+  docs: TripProjectDoc[];
+  year: number;
+  // 출장비로 체크한 거래(117 SQL, 12/13) — ready=false면(실행 전) 출장비 칸 없음
+  tripExpense?: { ready: boolean; rows: TripExpenseRow[] };
+}) {
   const [month, setMonth] = useState<number | null>(null);
   const [view, setView] = useState<View>("project");
   const [groupFilter, setGroupFilter] = useState<{ by: "client" | "site"; name: string } | null>(null);
@@ -250,6 +262,12 @@ export function TripOverviewReport({ docs, year }: { docs: TripProjectDoc[]; yea
   const maxDays = Math.max(0, ...monthly.map((m) => m.tripDays));
   const periodDocs = useMemo(() => docsForMonth(docs, year, month), [docs, year, month]);
   const totals = useMemo(() => tripOverviewTotals(periodDocs), [periodDocs]);
+  // 출장비 합계·평균 — 출장일(작업일지 출장 체크)에 찍힌 출장비 체크 매입만(사용자 결정 12/13), 고른 달이면 그 달만
+  const expense = useMemo(() => {
+    if (!tripExpense?.ready) return null;
+    const rows = month ? tripExpense.rows.filter((t) => Number(t.trans_date.slice(5, 7)) === month) : tripExpense.rows;
+    return tripExpenseStats(rows, periodDocs.flatMap((d) => d.days));
+  }, [tripExpense, month, periodDocs]);
   const tableDocs = useMemo(
     () =>
       groupFilter
@@ -305,6 +323,26 @@ export function TripOverviewReport({ docs, year }: { docs: TripProjectDoc[]; yea
         <Tile label="총 투입 인원" value={`${totals.people}명`} sub={`사내 ${totals.staff}명 · 조공 ${totals.helper}명`} />
         <Tile label="장비 투입" value={`${totals.equipmentDays}일`} sub="장비를 쓴 날" />
       </div>
+      {expense && (
+        <div className="space-y-1.5">
+          <div className="grid grid-cols-2 gap-2 lg:grid-cols-4 print:grid-cols-4">
+            <Tile label="출장비" value={formatWon(expense.total)} sub={`출장일에 찍힌 출장비 ${expense.count}건`} />
+            <Tile label="출장 1회당" value={expense.perTrip == null ? "-" : formatWon(expense.perTrip)} sub={`출장 ${expense.trips}회 (이어진 날은 1회)`} />
+            <Tile label="출장 하루당" value={expense.perDay == null ? "-" : formatWon(expense.perDay)} sub={`출장 ${expense.tripDays}일`} />
+            <Tile
+              label="1인 1일당"
+              value={expense.perPersonDay == null ? "-" : formatWon(expense.perPersonDay)}
+              sub={`연인원 ${expense.personDays}명`}
+            />
+          </div>
+          <p className="text-[11px] text-slate-500">
+            출장비 = 매입매출에서 &ldquo;출장비&rdquo;로 체크한 매입 중 출장일(작업일지에서 출장을 체크한 날)에 찍힌 것(부가세 포함, 외상 미정산 포함).
+            {expense.count === 0 && " 매입매출에서 출장비를 체크하면 합계·평균이 나옵니다."}
+            {expense.outsideCount > 0 &&
+              ` 출장일이 아닌 날 출장비 ${expense.outsideCount}건 ${formatWon(expense.outsideTotal)}은 평균에서 뺌(매입매출 "출장비만"에서 확인).`}
+          </p>
+        </div>
+      )}
 
       <div className="grid gap-5 lg:grid-cols-[2fr_3fr] print:grid-cols-[2fr_3fr]">
         <div>
