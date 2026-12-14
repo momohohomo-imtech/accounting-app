@@ -39,9 +39,10 @@ export default async function BankPage({
     withdrawal?: string;
     excludeAccounts?: string;
     q?: string;
+    flag?: string;
   }>;
 }) {
-  const { year, period, deposit, withdrawal, excludeAccounts, q } = await searchParams;
+  const { year, period, deposit, withdrawal, excludeAccounts, q, flag } = await searchParams;
   const [supabase, role] = await Promise.all([createClient(), getCurrentRole()]);
   // 세무사 계정은 보기·검색만(12/10 — 115 SQL이 읽기 권한): 등록·수정·삭제·계좌 관리·통장 메모(사용자 결정 "안 보이게")·잔액 맞추기는 숨김
   const readOnly = role === "tax_agent";
@@ -102,6 +103,8 @@ export default async function BankPage({
     matched_client_name_raw: string | null;
     transfer_group_id: string | null;
     promoted_transaction_id: string | null;
+    // 체크 표시(118 SQL — 실행 전엔 칸 없음)
+    flagged?: boolean | null;
     bank_accounts?: { nickname: string | null; bank_name: string } | null;
     clients?: { name: string } | null;
   };
@@ -177,7 +180,15 @@ export default async function BankPage({
   years.sort((a, b) => b - a);
 
   // 검색(?q=)으로 거른 거래 + 그 건수·입출금 합계·연·월별 색인(두 달 이상일 때)
-  const transactions = applyBankSearch(periodTransactions, searchText);
+  // 체크 표시(118 SQL, 12/14) — 불러온 거래에 칸이 있거나(거래가 없으면) 칸을 한 줄 읽어 봄
+  const flagReady =
+    periodTransactions.length > 0
+      ? "flagged" in periodTransactions[0]
+      : !(await supabase.from("bank_transactions").select("flagged").limit(1)).error;
+  const flaggedOnly = flagReady && flag === "1";
+  const searched = applyBankSearch(periodTransactions, searchText);
+  const flaggedCount = flagReady ? searched.filter((t) => t.flagged).length : 0;
+  const transactions = flaggedOnly ? searched.filter((t) => t.flagged) : searched;
   const summary = bankSummary(transactions);
   const monthIndex = bankMonthIndex(transactions);
   const listParams = {
@@ -187,6 +198,7 @@ export default async function BankPage({
     withdrawal: showWithdrawal,
     excludedAccountIds,
     q: searchText,
+    flaggedOnly,
   };
 
   const balanceByAccount = new Map<string, number>();
@@ -262,6 +274,7 @@ export default async function BankPage({
               accounts={(accounts ?? []).map((a) => ({ id: a.id, name: a.nickname ?? a.bank_name }))}
               excludedAccountIds={excludedAccountIds}
               query={searchText}
+              flaggedOnly={flaggedOnly}
             />
             {!readOnly && (
               <BankEntryPopup
@@ -297,6 +310,18 @@ export default async function BankPage({
             <span className="whitespace-nowrap tabular-nums font-semibold text-orange-700">{formatWon(summary.withdrawal)}</span>
             {summary.transfers > 0 && (
               <span className="text-xs text-slate-400"> (계좌 간 이체 {summary.transfers}건 포함)</span>
+            )}
+            {flagReady && (flaggedCount > 0 || flaggedOnly) && (
+              <Link
+                href={bankListHref({ ...listParams, flaggedOnly: !flaggedOnly })}
+                scroll={false}
+                className={`ml-2 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold print:hidden ${
+                  flaggedOnly ? "bg-red-600 text-white" : "border border-red-300 text-red-700 hover:bg-red-50"
+                }`}
+                title="체크한(빨간) 거래만 보기 — 다시 누르면 전체"
+              >
+                {flaggedOnly ? `체크한 것만 보는 중 ${flaggedCount}건 · 전체 보기` : `체크 ${flaggedCount}건만 보기`}
+              </Link>
             )}
             {searchText && selectedYear !== "all" && (
               <Link
@@ -344,6 +369,7 @@ export default async function BankPage({
             query={searchText}
             showYear={selectedYear === "all"}
             readOnly={readOnly}
+            flagReady={flagReady}
           />
         </div>
       </div>

@@ -6,6 +6,7 @@ import {
   deleteBankTransactionRecord,
   promoteBankTransactionToLedger,
   unpromoteBankTransactionFromLedger,
+  setBankTransactionFlag,
 } from "@/lib/actions/bank";
 import { formatWon, formatDate } from "@/lib/format";
 import { useConfirm } from "@/components/ConfirmProvider";
@@ -28,16 +29,24 @@ type BankTxRow = {
   matched_client_name_raw: string | null;
   transfer_group_id: string | null;
   promoted_transaction_id: string | null;
+  // 체크 표시(118 SQL — 실행 전엔 칸이 없음)
+  flagged?: boolean | null;
   bank_accounts?: { nickname: string | null; bank_name: string } | null;
   clients?: { name: string } | null;
 };
 
 type Option = { id: string; name: string };
 
-type SortKey = "trans_date" | "account" | "direction" | "description" | "client" | "amount";
+type SortKey = "flag" | "trans_date" | "account" | "direction" | "description" | "client" | "amount";
+
+// 체크한 줄(12/14 사용자 요청 "체크하면 빨간 바탕·흰 글씨 — 나중에 체크할 항목 표시") — 줄 바탕은 style로(고정 칸이 줄 바탕을 이어받음),
+// 칸 글자는 흰색, 칸 안 배지·단추는 자기 색 그대로(흰 바탕 단추)
+const FLAG_BG = "#dc2626";
 
 function sortValue(t: BankTxRow, key: SortKey): string | number {
   switch (key) {
+    case "flag":
+      return t.flagged ? 1 : 0;
     case "trans_date":
       return t.trans_date;
     case "account":
@@ -63,6 +72,7 @@ export function BankTransactionTable({
   query = "",
   showYear = false,
   readOnly = false,
+  flagReady = false,
 }: {
   transactions: BankTxRow[];
   accounts: Option[];
@@ -74,6 +84,8 @@ export function BankTransactionTable({
   showYear?: boolean;
   /** 세무사 계정 — 보기만(매입/매출장 칸은 등록 여부 글자만, 관리 칸 없음) */
   readOnly?: boolean;
+  /** 118 SQL(체크 칸)을 실행했으면 체크 표시(빨간 줄) — 체크칸은 관리자·직원(readOnly가 아닐 때)만 */
+  flagReady?: boolean;
 }) {
   const confirm = useConfirm();
   const pending = useGlobalPending();
@@ -82,6 +94,27 @@ export function BankTransactionTable({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const terms = useMemo(() => bankSearchTerms(query), [query]);
+  // 체크 표시 — 누르면 바로 보이고(override) 저장, 실패하면 되돌림
+  const [flagOverride, setFlagOverride] = useState<Record<string, boolean>>({});
+  const canFlag = flagReady && !readOnly;
+  const isFlagged = (t: BankTxRow) => flagReady && (flagOverride[t.id] ?? Boolean(t.flagged));
+  const columnCount = 7 + (readOnly ? 0 : 1) + (canFlag ? 1 : 0);
+
+  // 칸 글자색 — 체크한 줄은 흰 굵은 글씨
+  function tone(t: BankTxRow, normal: string) {
+    return isFlagged(t) ? "font-semibold text-white" : normal;
+  }
+
+  async function handleToggleFlag(t: BankTxRow) {
+    const next = !isFlagged(t);
+    setActionError(null);
+    setFlagOverride((prev) => ({ ...prev, [t.id]: next }));
+    const result = await pending.run(() => setBankTransactionFlag(t.id, next));
+    if (result?.error) {
+      setFlagOverride((prev) => ({ ...prev, [t.id]: !next }));
+      setActionError(result.error);
+    }
+  }
 
   function handleSort(key: SortKey) {
     if (key === sortKey) {
@@ -105,15 +138,17 @@ export function BankTransactionTable({
     if (!sortKey) return transactions;
     const copy = [...transactions];
     copy.sort((a, b) => {
-      const va = sortValue(a, sortKey);
-      const vb = sortValue(b, sortKey);
+      // 체크 정렬은 방금 누른 체크(flagOverride)까지
+      const flagOf = (t: BankTxRow) => (flagOverride[t.id] ?? Boolean(t.flagged) ? 1 : 0);
+      const va = sortKey === "flag" ? flagOf(a) : sortValue(a, sortKey);
+      const vb = sortKey === "flag" ? flagOf(b) : sortValue(b, sortKey);
       let cmp = typeof va === "number" && typeof vb === "number" ? va - vb : String(va).localeCompare(String(vb));
       // 같은 날짜 안은 등록 순서 — 날짜 정렬과 같은 방향(lib/entryOrder.ts). 처음 화면은 서버가 같은 순서로 줌.
       if (cmp === 0 && sortKey === "trans_date") cmp = compareEntry(a, b);
       return sortDir === "asc" ? cmp : -cmp;
     });
     return copy;
-  }, [transactions, sortKey, sortDir]);
+  }, [transactions, sortKey, sortDir, flagOverride]);
 
   async function handleSaveEdit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -178,6 +213,11 @@ export function BankTransactionTable({
     <table className="sticky-col-table w-full min-w-[700px] text-sm">
       <thead>
         <tr className="whitespace-nowrap border-b border-slate-200 text-left text-slate-500">
+          {canFlag && (
+            <th className="w-8 pb-2 pr-2 print:hidden" title="나중에 체크할 거래 — 체크하면 빨간 줄">
+              {headerButton("flag", "체크")}
+            </th>
+          )}
           <th className="pb-2 pr-4">{headerButton("trans_date", "날짜")}</th>
           <th className="pb-2 pr-4">{headerButton("account", "계좌")}</th>
           <th className="pb-2 pr-4">{headerButton("direction", "구분")}</th>
@@ -192,7 +232,7 @@ export function BankTransactionTable({
         {sorted.map((t) =>
           editingId === t.id ? (
             <tr key={t.id} className="border-b border-slate-100 bg-slate-50 last:border-0">
-              <td colSpan={8} className="py-3 pr-4">
+              <td colSpan={columnCount} className="py-3 pr-4">
                 <form onSubmit={handleSaveEdit} className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-7">
                   <input type="hidden" name="id" value={t.id} />
                   <select name="bank_account_id" required defaultValue={t.bank_account_id} className={inputClass}>
@@ -263,13 +303,30 @@ export function BankTransactionTable({
               </td>
             </tr>
           ) : (
-            <tr key={t.id} className="border-b border-slate-100 last:border-0">
-              <td className="whitespace-nowrap py-2 pr-4 text-slate-600" title={formatDate(t.trans_date)}>
+            <tr
+              key={t.id}
+              className="border-b border-slate-100 last:border-0"
+              style={isFlagged(t) ? { backgroundColor: FLAG_BG } : undefined}
+              data-flagged={isFlagged(t) ? "1" : undefined}
+            >
+              {canFlag && (
+                <td className="py-2 pr-2 print:hidden">
+                  <input
+                    type="checkbox"
+                    checked={isFlagged(t)}
+                    onChange={() => handleToggleFlag(t)}
+                    aria-label="나중에 체크할 거래로 표시"
+                    title="체크하면 빨간 줄 — 나중에 체크할 거래"
+                    className="h-4 w-4 accent-white"
+                  />
+                </td>
+              )}
+              <td className={`whitespace-nowrap py-2 pr-4 ${tone(t, "text-slate-600")}`} title={formatDate(t.trans_date)}>
                 {/* 화면은 연도 필터로 이미 한 해만 보이므로 월-일만(연도 "전체"면 연도까지), 인쇄는 전체 날짜 */}
                 <span className="print:hidden">{showYear ? formatDate(t.trans_date) : formatDate(t.trans_date).slice(5)}</span>
                 <span className="hidden print:inline">{formatDate(t.trans_date)}</span>
               </td>
-              <td className="whitespace-nowrap py-2 pr-4 text-slate-700">{t.bank_accounts?.nickname ?? t.bank_accounts?.bank_name}</td>
+              <td className={`whitespace-nowrap py-2 pr-4 ${tone(t, "text-slate-700")}`}>{t.bank_accounts?.nickname ?? t.bank_accounts?.bank_name}</td>
               <td className="whitespace-nowrap py-2 pr-4">
                 <span
                   className={`rounded-full px-2 py-0.5 text-xs font-medium ${
@@ -282,16 +339,16 @@ export function BankTransactionTable({
                   <span className="ml-1 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-500">이체</span>
                 )}
               </td>
-              <td className="sticky-col py-2 pr-4 text-slate-700 max-md:max-w-[9rem] max-md:truncate print:max-w-none print:overflow-visible print:whitespace-normal" title={t.description ?? undefined}>
+              <td className={`sticky-col py-2 pr-4 ${tone(t, "text-slate-700")} max-md:max-w-[9rem] max-md:truncate print:max-w-none print:overflow-visible print:whitespace-normal`} title={t.description ?? undefined}>
                 <HighlightText text={t.description ?? "-"} terms={terms} />
               </td>
               <td
-                className="py-2 pr-4 text-slate-700 max-md:max-w-[8rem] max-md:truncate print:max-w-none print:overflow-visible print:whitespace-normal"
+                className={`py-2 pr-4 ${tone(t, "text-slate-700")} max-md:max-w-[8rem] max-md:truncate print:max-w-none print:overflow-visible print:whitespace-normal`}
                 title={t.clients?.name ?? t.matched_client_name_raw ?? undefined}
               >
                 <HighlightText text={t.clients?.name ?? t.matched_client_name_raw ?? "-"} terms={terms} />
               </td>
-              <td className="whitespace-nowrap py-2 pr-4 text-right font-medium text-slate-900">
+              <td className={`whitespace-nowrap py-2 pr-4 text-right font-medium ${tone(t, "text-slate-900")}`}>
                 {terms.length > 0 && matchBankSearch(t, terms).amount ? (
                   <mark className="rounded-sm bg-yellow-200 text-inherit">{formatWon(t.amount)}</mark>
                 ) : (
@@ -307,7 +364,7 @@ export function BankTransactionTable({
                   t.promoted_transaction_id ? (
                     <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700">등록됨</span>
                   ) : (
-                    <span className="text-xs text-slate-400">미등록</span>
+                    <span className={`text-xs ${tone(t, "text-slate-400")}`}>미등록</span>
                   )
                 ) : t.promoted_transaction_id ? (
                   <button
@@ -322,7 +379,7 @@ export function BankTransactionTable({
                   <button
                     type="button"
                     onClick={() => handleTogglePromote(t.id, true)}
-                    className="rounded-full border border-slate-300 px-2.5 py-1 text-xs text-slate-600 hover:bg-slate-100"
+                    className="rounded-full border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-600 hover:bg-slate-100"
                     title="눌러서 매입/매출장에 분류 대기 중으로 자동 등록합니다(결제방식 송금)"
                   >
                     등록
@@ -335,14 +392,14 @@ export function BankTransactionTable({
                   <button
                     type="button"
                     onClick={() => setEditingId(t.id)}
-                    className="rounded-lg border border-slate-300 px-2.5 py-1 text-xs text-slate-600 hover:bg-slate-100"
+                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-600 hover:bg-slate-100"
                   >
                     수정
                   </button>
                   <button
                     type="button"
                     onClick={() => handleConfirmDelete(t.id)}
-                    className="rounded-lg border border-red-200 px-2.5 py-1 text-xs text-red-600 hover:bg-red-50"
+                    className="rounded-lg border border-red-200 bg-white px-2.5 py-1 text-xs text-red-600 hover:bg-red-50"
                   >
                     삭제
                   </button>
@@ -354,7 +411,7 @@ export function BankTransactionTable({
         )}
         {sorted.length === 0 && (
           <tr>
-            <td colSpan={readOnly ? 7 : 8} className="py-6 text-center text-slate-400">
+            <td colSpan={columnCount} className="py-6 text-center text-slate-400">
               {terms.length > 0 ? "찾는 거래내역이 없습니다." : "거래내역이 없습니다."}
             </td>
           </tr>

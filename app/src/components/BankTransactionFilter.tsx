@@ -27,6 +27,7 @@ export function BankTransactionFilter({
   accounts,
   excludedAccountIds,
   query,
+  flaggedOnly = false,
 }: {
   years: number[];
   selectedYear: number | "all";
@@ -36,6 +37,8 @@ export function BankTransactionFilter({
   accounts: { id: string; name: string }[];
   excludedAccountIds: string[];
   query: string;
+  // 체크한 거래만(?flag=1) — 다른 필터를 바꿔도 그대로
+  flaggedOnly?: boolean;
 }) {
   const router = useRouter();
   const excludedSet = new Set(excludedAccountIds);
@@ -54,6 +57,7 @@ export function BankTransactionFilter({
       withdrawal,
       excludedAccountIds: Array.from(excluded),
       q: query,
+      flaggedOnly,
     });
     router.push(href, { scroll: false });
   }
