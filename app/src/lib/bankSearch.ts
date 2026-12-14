@@ -125,6 +125,8 @@ export type BankListParams = {
   withdrawal: boolean;
   excludedAccountIds: string[];
   q?: string;
+  /** 체크한 거래만(12/14 — 118 SQL 빨간 줄, ?flag=1) */
+  flaggedOnly?: boolean;
 };
 
 /** 은행 거래내역 주소 — 연도·기간·입출금·계좌·검색어를 함께(필터를 바꿔도 검색어가 남게). 연도 "전체"면 기간도 전체 */
@@ -135,6 +137,7 @@ export function bankListHref(p: BankListParams): string {
   if (p.excludedAccountIds.length > 0) params.set("excludeAccounts", p.excludedAccountIds.join(","));
   const q = p.q?.trim();
   if (q) params.set("q", q);
+  if (p.flaggedOnly) params.set("flag", "1");
   return `/bank?${params.toString()}`;
 }
 

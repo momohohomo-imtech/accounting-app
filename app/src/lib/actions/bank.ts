@@ -375,3 +375,14 @@ export async function deleteBankBalanceCheck(formData: FormData) {
   if (error) return { error: error.message };
   revalidatePath("/bank");
 }
+
+// 은행 거래 체크 표시(12/14 사용자 요청 "나중에 체크할 항목 표시", 118 SQL bank_transactions.flagged) — 빨간 줄. 바로 저장(실패하면 화면이 되돌림),
+// 바뀐 줄이 없으면 안내(권한 없음·그새 지워짐). 계좌 간 이체도 그 줄만.
+export async function setBankTransactionFlag(id: string, flagged: boolean) {
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("bank_transactions").update({ flagged }).eq("id", id).select("id");
+  if (error) return { error: "체크 표시를 저장하지 못했습니다." };
+  if (!data || data.length === 0) return { error: "바뀐 거래가 없습니다 — 바꿀 권한이 없거나 그새 지워진 거래입니다." };
+  revalidatePath("/bank");
+  return {};
+}

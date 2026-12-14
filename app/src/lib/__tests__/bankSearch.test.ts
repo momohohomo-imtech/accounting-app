@@ -119,3 +119,10 @@ test("은행 거래내역 주소·범위 글자: 필터를 바꿔도 검색어�
   assert.equal(bankScopeLabel(2026, "q2"), "2026년 2분기");
   assert.equal(bankScopeLabel(2026, "11"), "2026년 11월");
 });
+
+test("은행 주소 — 체크한 것만(?flag=1, 12/14)도 그대로", () => {
+  const base = { year: 2026 as const, period: "12", deposit: true, withdrawal: true, excludedAccountIds: [], q: "가짜" };
+  assert.match(bankListHref({ ...base, flaggedOnly: true }), /flag=1/);
+  assert.doesNotMatch(bankListHref(base), /flag=/);
+  assert.match(bankListHref({ ...base, year: "all", flaggedOnly: true }), /year=all&period=all.*flag=1/);
+});
