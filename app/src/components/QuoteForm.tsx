@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { ProjectPicker, type ProjectOption, type SiteOption } from "@/components/ProjectPicker";
 import { createQuote, updateQuote, fetchProjectPurchaseItems, type QuoteInput, type QuoteItemInput } from "@/lib/actions/quotes";
@@ -15,6 +15,7 @@ import { MoneyInput } from "@/components/ui/MoneyInput";
 import type { CompanyProfileRow } from "@/lib/companyProfile";
 import { movedIndex, moveListItem } from "@/lib/listMove";
 import { SeqInput } from "@/components/ui/SeqInput";
+import { matchQuoteClient, parseQuoteSheet, quoteSheetTable, type QuoteCell } from "@/lib/quoteExcel";
 
 const LIST_HREF = "/projects?tab=quotes";
 
@@ -33,6 +34,10 @@ function emptyItem(): QuoteItemInput {
     group_label: null,
     is_group_summary: false,
   };
+}
+
+function itemHasContent(it: QuoteItemInput) {
+  return Boolean(it.item_name || it.spec || it.unit || it.note || it.amount || it.quantity || it.unit_price);
 }
 
 function newGroupId() {
@@ -106,6 +111,9 @@ export function QuoteForm({
   const [groupFeePct, setGroupFeePct] = useState("0");
   const [groupUnitPrice, setGroupUnitPrice] = useState("");
   const [groupQuantity, setGroupQuantity] = useState("1");
+  const [excelBusy, setExcelBusy] = useState(false);
+  const [excelNotice, setExcelNotice] = useState<string | null>(null);
+  const excelInputRef = useRef<HTMLInputElement>(null);
 
   function set<K extends keyof typeof values>(key: K, v: (typeof values)[K]) {
     setValues((prev) => ({ ...prev, [key]: v }));
@@ -168,7 +176,7 @@ export function QuoteForm({
   async function removeItem(i: number) {
     const it = items[i];
     if (!it) return;
-    const hasContent = Boolean(it.item_name || it.spec || it.unit || it.note || it.amount || it.quantity || it.unit_price);
+    const hasContent = itemHasContent(it);
     const groupLabel = it.is_group_summary ? it.group_label : null;
     const members = groupLabel ? items.filter((x) => x.group_label === groupLabel && !x.is_group_summary).length : 0;
     const label = `${i + 1}번 품목${it.item_name ? `(${it.item_name})` : ""}`;
@@ -260,6 +268,102 @@ export function QuoteForm({
     }
     setItems(loaded);
     setSelected(new Set());
+  }
+
+  const clientNameNow = values.client_id
+    ? clients.find((c) => c.id === values.client_id)?.name ?? ""
+    : values.client_name_raw.trim();
+
+  // 엑셀 양식 받기 — 지금 화면 내용(저장 안 한 것 포함)을 담은 양식(lib/quoteExcel.ts·xlsxExport의 buildQuoteTemplateWorkbook).
+  async function downloadTemplate() {
+    setError(null);
+    const { downloadQuoteTemplateXlsx } = await import("@/lib/xlsxExport");
+    const name = (values.title.trim() || "새 견적").replace(/[\\/:*?"<>|]/g, "_");
+    await downloadQuoteTemplateXlsx(`견적서양식_${name}.xlsx`, {
+      title: values.title,
+      clientName: clientNameNow,
+      validUntil: values.valid_until,
+      memo: values.memo,
+      items,
+    });
+  }
+
+  // 엑셀 올리기 — 이 브라우저에서 읽어 칸만 채움(파일은 서버로 안 보냄, 저장은 아래 등록·수정 저장 단추). 품목은 엑셀 것으로 바꾸고,
+  // 제목·거래처·유효기한·메모는 엑셀에 적힌 칸만 바꿈. 지금 내용이 바뀌면 먼저 물어봄.
+  async function handleExcelFile(file: File) {
+    setError(null);
+    setExcelNotice(null);
+    if (!/\.xlsx$/i.test(file.name)) {
+      setError(".xlsx 파일만 읽을 수 있습니다 — .xls·.csv 파일은 엑셀에서 \"Excel 통합 문서(*.xlsx)\"로 다시 저장해 올려 주세요.");
+      return;
+    }
+    setExcelBusy(true);
+    let table: QuoteCell[][] | null = null;
+    try {
+      const ExcelJS = (await import("exceljs")).default;
+      const workbook = new ExcelJS.Workbook();
+      await workbook.xlsx.load(await file.arrayBuffer());
+      const sheet = workbook.worksheets[0];
+      table = sheet ? quoteSheetTable(sheet) : [];
+    } catch {
+      table = null;
+    }
+    setExcelBusy(false);
+    if (!table) {
+      setError("엑셀 파일을 읽지 못했습니다 — 파일이 열리는지, 암호가 걸려 있지 않은지 확인해 주세요.");
+      return;
+    }
+    const parsed = parseQuoteSheet(table);
+    if (!parsed.ok) {
+      setError(parsed.error);
+      return;
+    }
+    if (parsed.items.length === 0) {
+      setError("엑셀에서 품목을 찾지 못했습니다 — 품명이나 금액을 적은 줄이 있어야 합니다.");
+      return;
+    }
+    const { info } = parsed;
+    const client = info.client ? matchQuoteClient(info.client, clients) : null;
+    const changes: string[] = [];
+    if (info.title && info.title !== values.title) changes.push(`제목 → ${info.title}`);
+    if (client && (client.client_id !== values.client_id || client.client_name_raw !== values.client_name_raw)) {
+      changes.push(`거래처 → ${info.client}${client.client_id ? " (등록 거래처)" : ""}`);
+    }
+    if (info.valid_until && info.valid_until !== values.valid_until) changes.push(`유효기한 → ${info.valid_until}`);
+    if (info.memo && info.memo !== values.memo) changes.push("메모 → 엑셀에 적은 내용");
+    const currentCount = items.filter(itemHasContent).length;
+    const groupCount = items.filter((it) => it.is_group_summary).length;
+    const sum = parsed.items.reduce((s, it) => s + it.amount, 0);
+    if (currentCount > 0 || changes.length > 0) {
+      const message = [
+        `엑셀에서 품목 ${parsed.items.length}개(금액 합계 ${formatWon(sum)})를 읽었습니다.`,
+        currentCount > 0
+          ? `지금 품목 ${currentCount}개는 지우고 엑셀 품목으로 바꿉니다${groupCount > 0 ? `(묶음 ${groupCount}개도 풀림)` : ""}.`
+          : "",
+        ...changes,
+        `저장은 아래 "${quoteId ? "수정 저장" : "견적서 등록"}" 단추를 눌러야 됩니다.`,
+      ]
+        .filter(Boolean)
+        .join("\n");
+      if (!(await confirm(message, { title: "엑셀 올리기", confirmLabel: "바꾸기" }))) return;
+    }
+    setValues((prev) => ({
+      ...prev,
+      ...(info.title ? { title: info.title } : {}),
+      ...(client ? client : {}),
+      ...(info.valid_until ? { valid_until: info.valid_until } : {}),
+      ...(info.memo ? { memo: info.memo } : {}),
+    }));
+    setItems(parsed.items);
+    setSelected(new Set());
+    setGrouping(false);
+    const warn =
+      parsed.warnings.length > 0
+        ? ` 숫자·날짜를 못 읽어 비운 칸: ${parsed.warnings.slice(0, 5).join(", ")}${parsed.warnings.length > 5 ? ` 외 ${parsed.warnings.length - 5}개` : ""}.`
+        : "";
+    setExcelNotice(
+      `엑셀에서 품목 ${parsed.items.length}개를 불러왔습니다 — 확인한 뒤 "${quoteId ? "수정 저장" : "견적서 등록"}"을 눌러야 저장됩니다.${warn}`
+    );
   }
 
   const total = items
@@ -444,7 +548,7 @@ export function QuoteForm({
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-semibold text-slate-900">품목</h2>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
             {selected.size >= 2 && (
               <Button type="button" size="sm" onClick={startGrouping}>
                 선택 {selected.size}개 묶기
@@ -455,6 +559,24 @@ export function QuoteForm({
                 {loadingFromProject ? "불러오는 중..." : "이 프로젝트 매입/대행구매 내역 불러오기"}
               </Button>
             )}
+            <Button type="button" variant="secondary" size="sm" onClick={downloadTemplate}>
+              엑셀 양식 받기
+            </Button>
+            <Button type="button" variant="secondary" size="sm" disabled={excelBusy} onClick={() => excelInputRef.current?.click()}>
+              {excelBusy ? "읽는 중..." : "엑셀 올리기"}
+            </Button>
+            <input
+              ref={excelInputRef}
+              type="file"
+              accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+              className="hidden"
+              aria-label="견적서 엑셀 파일 올리기"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (file) void handleExcelFile(file);
+              }}
+            />
             <button
               type="button"
               onClick={addItem}
@@ -464,6 +586,12 @@ export function QuoteForm({
             </button>
           </div>
         </div>
+
+        {excelNotice && (
+          <p role="status" className="mb-3 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+            {excelNotice}
+          </p>
+        )}
 
         {grouping && (
           <div className="mb-3 space-y-2 rounded-lg border border-dashed border-brand bg-brand-soft p-3">
@@ -632,6 +760,8 @@ export function QuoteForm({
           fee%(핸들링fee)는 견적 작성 화면에서만 보이고 인쇄·엑셀·PDF에는 나타나지 않아요 — 확정금액에만 반영됩니다.
           체크박스로 여러 품목을 선택해 하나로 묶으면, 묶인 원본 항목은 이 화면에서만 참고용으로 보이고 인쇄·엑셀·PDF엔
           묶음 대표 행 하나만 나가요.
+          엑셀로 작업하려면 &quot;엑셀 양식 받기&quot;(지금 화면 내용이 담김) → 엑셀에서 적고 저장 → &quot;엑셀 올리기&quot;로 올리면 품목이
+          엑셀 것으로 바뀌어요(저장은 아래 단추로).
         </p>
 
         <p className="mt-3 text-right text-sm font-semibold text-slate-900">

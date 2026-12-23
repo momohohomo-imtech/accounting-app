@@ -6,6 +6,8 @@ import { workLogColorExcelArgb } from "@/lib/workLogColors";
 import { siteColorExcelArgb } from "@/lib/siteColor";
 import { HW_DOING_LOGO, HW_KIA_LOGO, hwaseongXlsxSpec, type HwItem } from "@/lib/hwaseongPermit";
 import { safeSheetName } from "@/lib/sheetName";
+import { isQtyTimesPrice, QUOTE_TEMPLATE_COLUMNS, quoteTemplateItems } from "@/lib/quoteExcel";
+import type { QuoteItemInput } from "@/lib/actions/quotes";
 import {
   formatAmount,
   teamColor,
@@ -736,4 +738,122 @@ export async function downloadDailyWorkerUsageStatementXlsx(
   ws.getColumn(8).width = 20;
 
   triggerDownload(await wb.xlsx.writeBuffer(), filename);
+}
+
+export type QuoteTemplateData = {
+  title: string;
+  clientName: string;
+  validUntil: string;
+  memo: string;
+  items: QuoteItemInput[];
+};
+
+// 견적서 엑셀 양식(lib/quoteExcel.ts — 올릴 때 같은 파일이 읽음): 위에 제목·거래처·유효기한·메모(라벨 | 값), 아래 품목 표. 적는 칸은
+// 연한 노랑, 금액은 "수량 × 단가" 수식(직접 적으면 그 금액), 맨 아래 합계 줄(올릴 때 건너뜀). 빈 줄을 넉넉히 둠.
+export function buildQuoteTemplateWorkbook(data: QuoteTemplateData) {
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet("견적서 양식", { views: [{ state: "frozen", ySplit: 9 }] });
+  const thin = { style: "thin" as const, color: { argb: "FFCBD5E1" } };
+  const box = { top: thin, left: thin, bottom: thin, right: thin };
+  const inputFill = { type: "pattern" as const, pattern: "solid" as const, fgColor: { argb: "FFFEF9C3" } };
+  const lastCol = QUOTE_TEMPLATE_COLUMNS.length;
+  QUOTE_TEMPLATE_COLUMNS.forEach((c, i) => (ws.getColumn(i + 1).width = c.width));
+
+  ws.getCell(1, 1).value = "견적서 작성 양식";
+  ws.getCell(1, 1).font = { bold: true, size: 14 };
+  const { rows, droppedGroupMembers } = quoteTemplateItems(data.items);
+  const guide =
+    "노란 칸에 적고 저장한 뒤, 앱 견적서 작성 화면의 \"엑셀 올리기\"로 올리면 칸이 채워집니다(저장은 앱 화면의 등록·수정 저장 단추로). " +
+    "유효기한은 2026-12-31처럼, 금액을 비우면 수량 × 단가, fee%는 앱 화면에서만 쓰고 인쇄되지 않습니다. 줄은 더 넣어도 되고 머리글(품명·수량·단가·금액)은 지우지 마세요." +
+    (droppedGroupMembers > 0 ? ` 묶음은 대표 줄만 담겼습니다(묶인 원본 ${droppedGroupMembers}줄은 빠짐).` : "");
+  ws.mergeCells(2, 1, 2, lastCol);
+  ws.getCell(2, 1).value = guide;
+  ws.getCell(2, 1).font = { size: 9, color: { argb: "FF64748B" } };
+  ws.getCell(2, 1).alignment = { wrapText: true, vertical: "top" };
+  ws.getRow(2).height = 42;
+
+  const info: [string, string][] = [
+    ["제목", data.title],
+    ["거래처", data.clientName],
+    ["유효기한", data.validUntil],
+    ["메모", data.memo],
+  ];
+  info.forEach(([label, value], i) => {
+    const r = 4 + i;
+    ws.getCell(r, 1).value = label;
+    ws.getCell(r, 1).font = { bold: true };
+    ws.mergeCells(r, 2, r, label === "메모" ? lastCol : 4);
+    const cell = ws.getCell(r, 2);
+    cell.value = value || null;
+    cell.fill = inputFill;
+    cell.border = box;
+    cell.alignment = { wrapText: label === "메모", vertical: "middle" };
+  });
+
+  const headerRowNo = 9;
+  const header = ws.getRow(headerRowNo);
+  QUOTE_TEMPLATE_COLUMNS.forEach((c, i) => {
+    const cell = header.getCell(i + 1);
+    cell.value = c.header;
+    cell.font = { bold: true, color: { argb: "FFFFFFFF" } };
+    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1E293B" } };
+    cell.alignment = { horizontal: "center", vertical: "middle" };
+    cell.border = box;
+  });
+  header.height = 20;
+
+  const col = (field: string) => QUOTE_TEMPLATE_COLUMNS.findIndex((c) => c.field === field) + 1;
+  const letter = (n: number) => ws.getColumn(n).letter;
+  const qtyL = letter(col("quantity"));
+  const priceL = letter(col("unit_price"));
+  const amountL = letter(col("amount"));
+  const lineCount = Math.max(rows.length + 10, 30);
+  const first = headerRowNo + 1;
+  for (let k = 0; k < lineCount; k++) {
+    const r = first + k;
+    const it = rows[k];
+    const formula = `IF(AND(ISNUMBER(${qtyL}${r}),ISNUMBER(${priceL}${r})),${qtyL}${r}*${priceL}${r},"")`;
+    QUOTE_TEMPLATE_COLUMNS.forEach((c, i) => {
+      const cell = ws.getCell(r, i + 1);
+      cell.border = box;
+      if (c.field === "no") {
+        cell.value = k + 1;
+        cell.alignment = { horizontal: "center" };
+        return;
+      }
+      cell.fill = inputFill;
+      if (c.field === "amount") {
+        cell.numFmt = "#,##0";
+        if (!it) cell.value = { formula } as ExcelJS.CellFormulaValue;
+        else if (isQtyTimesPrice(it)) cell.value = { formula, result: it.amount } as ExcelJS.CellFormulaValue;
+        else cell.value = it.amount;
+        return;
+      }
+      if (c.field === "unit_price") cell.numFmt = "#,##0";
+      if (!it) return;
+      const v = it[c.field as keyof QuoteItemInput];
+      if (c.field === "handling_fee_pct") cell.value = it.handling_fee_pct ? it.handling_fee_pct : null;
+      else cell.value = v === "" || v == null ? null : (v as string | number);
+    });
+  }
+  const totalRow = first + lineCount;
+  ws.getCell(totalRow, col("unit_price")).value = "합계";
+  ws.getCell(totalRow, col("unit_price")).font = { bold: true };
+  ws.getCell(totalRow, col("unit_price")).alignment = { horizontal: "center" };
+  const totalCell = ws.getCell(totalRow, col("amount"));
+  totalCell.value = {
+    formula: `SUM(${amountL}${first}:${amountL}${totalRow - 1})`,
+    result: rows.reduce((s, it) => s + (it.amount || 0), 0),
+  } as ExcelJS.CellFormulaValue;
+  totalCell.numFmt = "#,##0";
+  totalCell.font = { bold: true };
+  ws.getCell(totalRow + 1, 1).value = "합계는 fee% 반영 전 금액입니다(견적서 합계는 앱 화면의 확정금액).";
+  ws.getCell(totalRow + 1, 1).font = { size: 9, color: { argb: "FF94A3B8" } };
+
+  ws.pageSetup = { paperSize: 9, orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
+  return wb;
+}
+
+export async function downloadQuoteTemplateXlsx(filename: string, data: QuoteTemplateData) {
+  triggerDownload(await buildQuoteTemplateWorkbook(data).xlsx.writeBuffer(), filename);
 }
