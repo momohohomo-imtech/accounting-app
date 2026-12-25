@@ -10,6 +10,10 @@
     {
       "path": "/api/cron/recurring-expenses",
       "schedule": "0 20 * * *"
+    },
+    {
+      "path": "/api/cron/todo-push",
+      "schedule": "0 21 * * *"
     }
   ]
 }

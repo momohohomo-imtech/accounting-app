@@ -53,7 +53,7 @@ export default async function AppSettingsPage() {
             )}
             {isAdmin && push.ready && <PushKeySetup keyState={push.keyState} />}
             {push.error && <p className="text-sm text-red-600">{push.error}</p>}
-            <PushDeviceCard ready={push.ready} publicKey={push.publicKey} myEndpoints={push.myEndpoints} />
+            <PushDeviceCard ready={push.ready} publicKey={push.publicKey} myEndpoints={push.myEndpoints} morningTodo={role === "admin"} />
           </div>
         </CollapsibleSection>
       )}
