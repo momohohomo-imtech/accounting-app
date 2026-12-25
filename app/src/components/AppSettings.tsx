@@ -91,10 +91,13 @@ export function PushDeviceCard({
   ready,
   publicKey,
   myEndpoints,
+  morningTodo = false,
 }: {
   ready: boolean;
   publicKey: string | null;
   myEndpoints: string[];
+  /** 관리자 계정 — 아침 1순위 할 일 알림(크론 /api/cron/todo-push) 안내 한 줄 */
+  morningTodo?: boolean;
 }) {
   const router = useRouter();
   const pending = useGlobalPending();
@@ -252,6 +255,11 @@ export function PushDeviceCard({
       <p className="text-xs text-slate-500">
         알림은 기기마다 따로 켭니다(휴대폰·PC 각각). 다른 계정으로 로그인해 &ldquo;알림 받기&rdquo;를 누르면 이 기기는 그 계정으로 옮겨집니다.
       </p>
+      {morningTodo && (
+        <p className="text-xs text-slate-500">
+          관리자 계정 기기에는 매일 아침 6시쯤 &ldquo;오늘 1순위 할 일&rdquo; 알림이 옵니다(지난 날 안 끝낸 1순위 포함, 1순위 할 일이 없는 날은 안 옴).
+        </p>
+      )}
     </div>
   );
 }
