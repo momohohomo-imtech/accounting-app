@@ -43,3 +43,11 @@ test("삭제 오류: DB 참조 규칙 위반(23503)은 알아볼 수 있는 말�
   assert.match(deleteErrorMessage({ code: "23503", message: "update or delete on table ... violates foreign key constraint" }), /다른 자료에서 쓰고 있어/);
   assert.equal(deleteErrorMessage({ code: "42501", message: "permission denied" }), "permission denied");
 });
+
+test("삭제 막기 목록 — DB에서 같이 지워지거나 끊기는 연결 포함(12/25 점검)", async () => {
+  const { CATEGORY_LINKS } = await import("@/lib/deleteGuard");
+  const has = (list: { table: string; column: string }[], t: string, c: string) => list.some((l) => l.table === t && l.column === c);
+  assert.ok(has(PROJECT_LINKS, "trip_logs", "project_id"));
+  assert.ok(has(PROJECT_LINKS, "construction_stages", "project_id"));
+  assert.ok(has(CATEGORY_LINKS, "clients", "default_category_id"));
+});
