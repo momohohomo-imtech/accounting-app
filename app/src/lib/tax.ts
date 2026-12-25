@@ -12,7 +12,8 @@ export const INCOME_TAX_BRACKETS = [
 ];
 
 export function estimateIncomeTax(taxBase: number) {
-  if (taxBase <= 0) return 0;
+  // 숫자가 아닌 값(NaN — 금액 칸이 비어 계산이 깨진 경우)이면 0 — 예전엔 구간을 못 찾아 대시보드 전체가 오류 화면이 됐음(12/25 점검)
+  if (!Number.isFinite(taxBase) || taxBase <= 0) return 0;
   const bracket = INCOME_TAX_BRACKETS.find((b) => taxBase <= b.upTo)!;
   return Math.max(Math.round(taxBase * bracket.rate - bracket.deduction), 0);
 }
@@ -30,7 +31,7 @@ export const MIN_NOTICE_AMOUNT = 500_000;
 
 // 개인사업자 종합소득세 추정 — 이익에서 본인 기본공제를 뺀 과세표준 기준(0 이하면 0), 지방소득세(소득세의 10%) 포함.
 export function taxEstimate(profit: number) {
-  const taxBase = Math.max(profit - BASIC_DEDUCTION, 0);
+  const taxBase = Number.isFinite(profit) ? Math.max(profit - BASIC_DEDUCTION, 0) : 0;
   const incomeTax = estimateIncomeTax(taxBase);
   const localTax = Math.round(incomeTax * 0.1);
   const bracket = INCOME_TAX_BRACKETS[currentBracketIndex(taxBase)];

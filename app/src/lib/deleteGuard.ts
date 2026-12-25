@@ -13,6 +13,10 @@ export const PROJECT_LINKS: LinkedRef[] = [
   { table: "construction_memos", column: "project_id", label: "공사 메모" },
   { table: "quality_checklist_items", column: "project_id", label: "품질 점검" },
   { table: "trip_log_days", column: "project_id", label: "출장일지" },
+  // 출장일지 프로젝트별 작업구분·비고(090 SQL — 지우면 같이 지워짐, 12/25 점검에서 빠진 것 찾음)
+  { table: "trip_logs", column: "project_id", label: "출장일지 작업구분·비고" },
+  // 예전 공사 단계 표(지금 화면은 안 씀 — 남은 자료가 있으면 같이 지워져서)
+  { table: "construction_stages", column: "project_id", label: "예전 공사 단계" },
   { table: "quotes", column: "project_id", label: "견적서" },
   { table: "purchase_orders", column: "project_id", label: "발주서" },
   { table: "tool_checklists", column: "project_id", label: "공구 명세서" },
@@ -51,6 +55,8 @@ export const CATEGORY_LINKS: LinkedRef[] = [
   { table: "transactions", column: "category_id", label: "거래" },
   { table: "project_agency_purchases", column: "category_id", label: "대행구매" },
   { table: "recurring_expenses", column: "category_id", label: "고정지출 자동 등록" },
+  // 거래처 기본 카테고리(지우면 그 거래처의 기본 카테고리가 빈칸이 됨 — 12/25 점검에서 빠진 것 찾음)
+  { table: "clients", column: "default_category_id", label: "거래처 기본 카테고리" },
 ];
 export const PAYMENT_METHOD_LINKS: LinkedRef[] = [
   { table: "transactions", column: "payment_method_id", label: "거래" },

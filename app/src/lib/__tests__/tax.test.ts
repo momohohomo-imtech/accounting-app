@@ -70,3 +70,11 @@ test("세율 구간 표시: 과세표준이 0이면 6% 구간 대신 과세표�
   assert.equal(taxRateLabel(taxEstimate(-3_000_000)), "과세표준 없음");
   assert.equal(taxRateLabel(taxEstimate(30_000_000)), "적용 세율 15% 구간");
 });
+
+test("숫자가 아닌 이익(NaN·Infinity)이어도 오류 없이 세금 0 — 대시보드가 통째로 멈추지 않게", () => {
+  assert.equal(estimateIncomeTax(Number.NaN), 0);
+  assert.equal(estimateIncomeTax(Number.POSITIVE_INFINITY), 0);
+  const r = taxEstimate(Number.NaN);
+  assert.deepEqual([r.taxBase, r.incomeTax, r.localTax, r.totalTax, r.ratePct], [0, 0, 0, 0, 6]);
+  assert.equal(taxEstimate(Number.NEGATIVE_INFINITY).totalTax, 0);
+});
