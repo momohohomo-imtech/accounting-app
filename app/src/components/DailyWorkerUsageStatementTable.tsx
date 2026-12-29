@@ -8,22 +8,25 @@ import { updateDailyWorkerUsageLogRecord, deleteDailyWorkerUsageLogRecord } from
 import { useConfirm } from "@/components/ConfirmProvider";
 import { useGlobalPending } from "@/components/GlobalPendingProvider";
 import { MoneyInput } from "@/components/ui/MoneyInput";
+import { visaLabel } from "@/lib/dailyWorkerVisa";
 
 type WorkerOption = { id: string; name: string };
 type SiteOption = { id: string; name: string };
 
 const inputClass = "w-full rounded-lg border border-slate-300 px-2 py-1 text-sm";
-const COLS = 8;
-
 export function DailyWorkerUsageStatementTable({
   rows,
   workers,
   sites,
+  showVisa = false,
 }: {
   rows: StatementRow[];
   workers: WorkerOption[];
   sites: SiteOption[];
+  /** 체류자격 칸(119 SQL 뒤, 12/29 사용자 요청 — 전화번호 뒤) */
+  showVisa?: boolean;
 }) {
+  const COLS = showVisa ? 9 : 8;
   const confirm = useConfirm();
   const pending = useGlobalPending();
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -104,6 +107,7 @@ export function DailyWorkerUsageStatementTable({
           <th className="sticky-col py-1.5 pr-2 text-center">이름</th>
           <th className="py-1.5 pr-2 text-center">주민번호</th>
           <th className="py-1.5 pr-2 text-center">전화번호</th>
+          {showVisa && <th className="py-1.5 pr-2 text-center">체류자격</th>}
           <th className="py-1.5 pr-2 text-center">일급</th>
           <th className="py-1.5 pr-2 text-center">비고</th>
           <th className="py-1.5 text-center print:hidden">관리</th>
@@ -232,6 +236,7 @@ export function DailyWorkerUsageStatementTable({
                     </td>
                     <td className="py-1.5 pr-2 text-center">{r.resident_id ?? "-"}</td>
                     <td className="py-1.5 pr-2 text-center">{r.phone ?? "-"}</td>
+                    {showVisa && <td className="py-1.5 pr-2 text-center">{visaLabel(r.visa_status) || "-"}</td>}
                     <td className="py-1.5 pr-2 text-center">{r.daily_wage != null ? formatWon(r.daily_wage) : "-"}</td>
                     <td className="py-1.5 pr-2 text-center">{r.note ?? "-"}</td>
                     <td className="py-1.5 text-center print:hidden">
@@ -284,7 +289,7 @@ export function DailyWorkerUsageStatementTable({
       {rows.length > 0 && (
         <tfoot>
           <tr className="border-t-2 border-slate-900 font-semibold text-slate-900">
-            <td colSpan={5} className="py-2 text-center">
+            <td colSpan={showVisa ? 6 : 5} className="py-2 text-center">
               전체 합계 ({rows.length}건)
             </td>
             <td className="py-2 text-center">{formatWon(total)}</td>

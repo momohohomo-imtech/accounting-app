@@ -3,6 +3,7 @@
 import { downloadDailyWorkerUsageStatementXlsx } from "@/lib/xlsxExport";
 import { Button } from "@/components/ui/Button";
 import { PrintButton } from "@/components/PrintButton";
+import { visaLabel } from "@/lib/dailyWorkerVisa";
 import {
   buildStatementBlocks,
   blockDateLabel,
@@ -13,9 +14,12 @@ import {
 export function DailyWorkerUsageStatementExportButtons({
   rows,
   periodLabel,
+  showVisa = false,
 }: {
   rows: StatementRow[];
   periodLabel: string;
+  /** 체류자격 칸(119 SQL 뒤) */
+  showVisa?: boolean;
 }) {
   async function handleExport() {
     const blocks = buildStatementBlocks(rows);
@@ -30,6 +34,7 @@ export function DailyWorkerUsageStatementExportButtons({
         monthlyCount: r.monthlyCount,
         residentId: r.resident_id ?? "-",
         phone: r.phone ?? "-",
+        visa: visaLabel(r.visa_status) || "-",
         dailyWage: r.daily_wage,
         note: r.note ?? "-",
       }));
@@ -44,10 +49,12 @@ export function DailyWorkerUsageStatementExportButtons({
 
     await downloadDailyWorkerUsageStatementXlsx(
       `일용직_사용내역서_${periodLabel}.xlsx`,
-      periodLabel,
+      // 파일 이름은 "2026년_12월", 엑셀 안 제목·지급액 줄은 띄어 써서 "2026년 12월"(12/29 상세 점검 — 예전엔 제목에도 "_")
+      periodLabel.replace(/_/g, " "),
       total,
       exportItems,
-      MONTHLY_DAY_LIMIT
+      MONTHLY_DAY_LIMIT,
+      showVisa
     );
   }
 
