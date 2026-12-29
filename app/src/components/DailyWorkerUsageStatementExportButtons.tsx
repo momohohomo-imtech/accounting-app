@@ -3,6 +3,7 @@
 import { downloadDailyWorkerUsageStatementXlsx } from "@/lib/xlsxExport";
 import { Button } from "@/components/ui/Button";
 import { PrintButton } from "@/components/PrintButton";
+import { visaLabel } from "@/lib/dailyWorkerVisa";
 import {
   buildStatementBlocks,
   blockDateLabel,
@@ -13,9 +14,12 @@ import {
 export function DailyWorkerUsageStatementExportButtons({
   rows,
   periodLabel,
+  showVisa = false,
 }: {
   rows: StatementRow[];
   periodLabel: string;
+  /** 체류자격 칸(119 SQL 뒤) */
+  showVisa?: boolean;
 }) {
   async function handleExport() {
     const blocks = buildStatementBlocks(rows);
@@ -30,6 +34,7 @@ export function DailyWorkerUsageStatementExportButtons({
         monthlyCount: r.monthlyCount,
         residentId: r.resident_id ?? "-",
         phone: r.phone ?? "-",
+        visa: visaLabel(r.visa_status) || "-",
         dailyWage: r.daily_wage,
         note: r.note ?? "-",
       }));
@@ -47,7 +52,8 @@ export function DailyWorkerUsageStatementExportButtons({
       periodLabel,
       total,
       exportItems,
-      MONTHLY_DAY_LIMIT
+      MONTHLY_DAY_LIMIT,
+      showVisa
     );
   }
 

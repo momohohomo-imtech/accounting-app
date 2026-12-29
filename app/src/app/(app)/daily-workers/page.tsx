@@ -1,6 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { CreatePanel } from "@/components/crud/CreatePanel";
-import { EntityTable } from "@/components/crud/EntityTable";
+import { DailyWorkerListTable } from "@/components/DailyWorkerListTable";
 import { DailyWorkerRosterActions } from "@/components/DailyWorkerRosterActions";
 import {
   createDailyWorkerRecord,
@@ -17,6 +17,9 @@ import { DailyWorkerCompareSection } from "@/components/sections/DailyWorkerComp
 import { Pill } from "@/components/ui/Pill";
 import { fetchAllRows } from "@/lib/supabaseFetchAll";
 import { dailyWorkersOrder } from "@/lib/listOrder";
+import { getCurrentRole } from "@/lib/currentRole";
+import { nowKstParts } from "@/lib/kstDate";
+import { VISA_OPTIONS, visaAlertSummary, visaExpiryState, visaReady, VISA_SOON_DAYS } from "@/lib/dailyWorkerVisa";
 
 const TABS = [
   { key: "list", label: "일용직 근로자" },
@@ -61,7 +64,7 @@ export default async function DailyWorkersPage({
 
 async function WorkerListSection({ officeId }: { officeId?: string }) {
   const supabase = await createClient();
-  const [{ data: offices }, workers] = await Promise.all([
+  const [{ data: offices }, workers, role, hasVisa] = await Promise.all([
     supabase.from("daily_worker_offices").select("id, name").order("name"),
     fetchAllRows<Record<string, unknown> & { id: string; office_id: string | null; name: string | null; status: string | null }>((from, to) =>
       supabase
@@ -71,10 +74,24 @@ async function WorkerListSection({ officeId }: { officeId?: string }) {
         .order("id", { ascending: true })
         .range(from, to)
     ),
+    getCurrentRole(),
+    visaReady(supabase),
   ]);
+  const canEdit = role === "admin" || role === "staff";
+  const today = nowKstParts().date;
 
   // 기본 순서 = 근무중 먼저 → 이름 가나다순(11/7, lib/listOrder.ts — 출입명단에서 고를 때와 같은 이름순)
   const filteredWorkers = dailyWorkersOrder(officeId ? workers.filter((w) => w.office_id === officeId) : workers);
+  // 체류 만료일 색(119): 지났으면 빨강, VISA_SOON_DAYS일 안이면 주황 — 표의 칸 글자 색(colorField·tertiaryColorField)으로
+  const tableRows = filteredWorkers.map((w) => {
+    const st = hasVisa
+      ? visaExpiryState(w.visa_status as string | null, w.visa_expiry as string | null, today)
+      : { kind: "none" as const };
+    return { ...w, _visa_expired: st.kind === "expired", _visa_soon: st.kind === "soon" };
+  });
+  const visaAlert = hasVisa ? visaAlertSummary(filteredWorkers, today) : null;
+  const distinct = (key: string) =>
+    Array.from(new Set(workers.map((w) => String(w[key] ?? "").trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b, "ko"));
 
   const fields: FieldConfig[] = [
     {
@@ -95,6 +112,21 @@ async function WorkerListSection({ officeId }: { officeId?: string }) {
     },
     { name: "phone", label: "연락처", type: "tel" },
     { name: "nationality", label: "국적" },
+    // 체류자격·만료일(12/29 사용자 요청, 119 SQL — 실행 전엔 칸을 숨기고 저장하지 않음)
+    ...(hasVisa
+      ? ([
+          // 빈칸 항목을 맨 앞에 — 없으면 체류자격을 안 적은 근로자를 고칠 때 첫 항목(내국인)이 저절로 저장됨
+          { name: "visa_status", label: "체류자격", type: "select", options: [{ value: "", label: "— 선택 안 함 —" }, ...VISA_OPTIONS] },
+          {
+            name: "visa_expiry",
+            label: "체류 만료일",
+            tableLabel: "체류만료",
+            type: "date",
+            colorField: "_visa_expired",
+            tertiaryColorField: "_visa_soon",
+          },
+        ] satisfies FieldConfig[])
+      : []),
     { name: "current_location", label: "현재 위치", hideInTable: true },
     {
       name: "status",
@@ -132,14 +164,28 @@ async function WorkerListSection({ officeId }: { officeId?: string }) {
       </div>
 
       {/* 명단 엑셀·PDF(12/29) — 지금 보이는 명단(고른 인력사무소)·화면 기본 순서 그대로 */}
-      <DailyWorkerRosterActions workers={filteredWorkers} officeName={officeName} />
+      <DailyWorkerRosterActions workers={filteredWorkers} officeName={officeName} visaReady={hasVisa} />
 
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm print:hidden">
-        <EntityTable
+        {visaAlert && (
+          <p className="mb-3 text-sm">
+            <span className="font-semibold text-slate-700">체류 만료 확인(근무중):</span>{" "}
+            {visaAlert.expired > 0 && <span className="font-semibold text-red-600">만료 지남 {visaAlert.expired}명</span>}
+            {visaAlert.expired > 0 && visaAlert.soon > 0 && " · "}
+            {visaAlert.soon > 0 && <span className="font-semibold text-amber-600">{VISA_SOON_DAYS}일 안 만료 {visaAlert.soon}명</span>}
+            <span className="text-xs text-slate-400"> — 체류만료 칸 빨강 = 지남, 주황 = {VISA_SOON_DAYS}일 안</span>
+          </p>
+        )}
+        <DailyWorkerListTable
           fields={fields}
-          rows={filteredWorkers}
+          rows={tableRows}
           updateAction={updateDailyWorkerRecord}
           deleteAction={deleteDailyWorkerRecord}
+          canEdit={canEdit}
+          offices={(offices ?? []).map((o) => ({ id: o.id as string, name: o.name as string }))}
+          visaReady={hasVisa}
+          gradeOptions={distinct("grade")}
+          nationalityOptions={distinct("nationality")}
         />
       </div>
     </div>

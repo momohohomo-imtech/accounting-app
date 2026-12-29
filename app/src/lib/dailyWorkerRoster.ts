@@ -1,6 +1,7 @@
 // 일용직 근로자 명단 엑셀·PDF(인쇄)(12/29 사용자 요청 "일용직 근로자 명단 엑셀·pdf로 다운", 사용자 결정 — 주민번호·은행·계좌번호는 받을 때마다
 // 고르기(기본 빼기), PDF는 인쇄 창에서 "PDF로 저장"). 엑셀과 인쇄 표가 같은 칸·같은 줄을 쓰게 여기서만 만듦. 줄 순서는 화면 기본 순서 그대로
-// (근무중 먼저 → 이름순 — `dailyWorkersOrder`), 인력사무소를 고른 화면이면 그 사무소만.
+// (근무중 먼저 → 이름순 — `dailyWorkersOrder`), 인력사무소를 고른 화면이면 그 사무소만. 체류자격·체류 만료일(119 SQL)은 칸이 있을 때만(visa).
+import { visaLabel } from "@/lib/dailyWorkerVisa";
 
 export type RosterWorker = {
   name?: string | null;
@@ -9,6 +10,8 @@ export type RosterWorker = {
   resident_id?: string | null;
   phone?: string | null;
   nationality?: string | null;
+  visa_status?: string | null;
+  visa_expiry?: string | null;
   current_location?: string | null;
   status?: string | null;
   language_ability?: string | null;
@@ -20,7 +23,7 @@ export type RosterWorker = {
   daily_worker_offices?: { name?: string | null } | null;
 };
 
-type Column = { label: string; value: (w: RosterWorker) => string; private?: boolean; wide?: boolean };
+type Column = { label: string; value: (w: RosterWorker) => string; private?: boolean; wide?: boolean; visa?: boolean };
 
 const text = (v: string | null | undefined) => (v ?? "").trim();
 
@@ -38,6 +41,8 @@ const COLUMNS: Column[] = [
   { label: "주민번호", value: (w) => text(w.resident_id), private: true },
   { label: "연락처", value: (w) => text(w.phone) },
   { label: "국적", value: (w) => text(w.nationality) },
+  { label: "체류자격", value: (w) => visaLabel(w.visa_status), visa: true },
+  { label: "체류 만료일", value: (w) => text(w.visa_expiry), visa: true },
   { label: "상태", value: (w) => workerStatusLabel(w.status) },
   { label: "현재 위치", value: (w) => text(w.current_location) },
   { label: "언어능력", value: (w) => text(w.language_ability) },
@@ -50,9 +55,9 @@ const COLUMNS: Column[] = [
 
 export type Roster = { headers: string[]; rows: string[][]; wide: boolean[] };
 
-/** 명단 칸·줄 — 맨 앞 "번호"(1부터). includePrivate가 아니면 주민번호·은행·계좌번호 칸을 아예 뺌 */
-export function rosterTable(workers: RosterWorker[], includePrivate: boolean): Roster {
-  const cols = COLUMNS.filter((c) => includePrivate || !c.private);
+/** 명단 칸·줄 — 맨 앞 "번호"(1부터). includePrivate가 아니면 주민번호·은행·계좌번호 칸을 아예 뺌, visa가 아니면(119 전) 체류 칸을 뺌 */
+export function rosterTable(workers: RosterWorker[], includePrivate: boolean, visa = false): Roster {
+  const cols = COLUMNS.filter((c) => (includePrivate || !c.private) && (visa || !c.visa));
   return {
     headers: ["번호", ...cols.map((c) => c.label)],
     rows: workers.map((w, i) => [String(i + 1), ...cols.map((c) => c.value(w))]),

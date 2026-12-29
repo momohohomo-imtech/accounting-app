@@ -40,6 +40,15 @@
   일용직 근로자 명단 엑셀·PDF(12/29 사용자 요청, DB 변경 없음): "일용직 근로자" 탭 표 위 "엑셀"·"PDF·인쇄"(`DailyWorkerRosterActions` — 지금 보이는
   명단(고른 인력사무소)·화면 기본 순서, PDF는 인쇄 창 "PDF로 저장" A4 가로, 인쇄 땐 명단만). 주민번호·은행·계좌번호는 "주민번호·계좌 포함" 체크를 켤
   때만(기본 꺼짐 — 사용자 결정 "받을 때마다 고르기", 켜면 주의 한 줄). 칸·줄은 `lib/dailyWorkerRoster.ts`로만(엑셀과 인쇄가 같은 칸).
+  일용직 체류자격·체류 만료일(12/29 사용자 요청, 119 SQL `daily_workers.visa_status`·`visa_expiry` — 새 칸만, 사용자 결정 "목록에서 고르기" + "만료일도
+  넣기"): 체류자격은 `lib/dailyWorkerVisa.ts`의 `VISA_OPTIONS` 값(내국인·E-9·H-2 …)을 그대로 저장(DB 제약 없음 — 목록을 바꿔도 SQL 필요 없음),
+  보일 땐 `visaLabel`. 근로자 표(국적 뒤 체류자격·체류만료 — 만료일이 지났으면 빨강, 30일 안이면 주황, 내국인은 표시 안 함 `visaExpiryState`, 표 위
+  "체류 만료 확인(근무중)" 한 줄)·추가/수정 칸·명단 엑셀/PDF·세무사 제출용 사용내역서(전화번호 뒤 체류자격 — 화면·인쇄·엑셀, 사용자 결정 "세무사
+  제출용")에 씀. 119 실행 전엔 칸을 숨기고 조회·저장에서도 뺌(`visaReady` — 저장은 폼에 칸이 있을 때만 보냄).
+  일용직 일괄 변경(12/29 사용자 요청 "한 번에 여러 명 선택해서 일괄 편집", 사용자 결정 "인력사무소·상태, 등급, 국적·체류자격(·만료일)"): 근로자 표
+  체크칸(관리자·직원만 — `DailyWorkerListTable` → `EntityTable`의 `selectable`) → `DailyWorkerBulkEditBar`(기본 "그대로", 체류자격·만료일은 "빈칸으로"도,
+  확인창에 바꿀 칸 한 줄씩) → `bulkUpdateDailyWorkerFields` → `updateInChunks`. 이름·연락처·주민번호·계좌는 안 바꿈. 값 검사·확인 문구는
+  `lib/dailyWorkerBulkEdit.ts`.
 
 - **저장/수정/삭제 등 서버 액션을 호출하는 폼·팝업은 항상 화면 전체를
   잠그는 처리 중 표시를 띄울 것.** 새로 만들거나 수정하는 폼/팝업도 예외
@@ -231,7 +240,7 @@
   대조(`hometaxReconcile`), 프로젝트 번호 순서(`projectCode`), 프로젝트 목록 상태 체크 저장(`projectStatusFilter`), 팝업 ESC 순서(`escapeStack`), 팝업 닫기 기록(`popupNavigation`), 메모 저장 확인(`unsavedChanges` — 떠나는 링크 판단·뒤로가기 되돌리기), 메모 한 장 엑셀(`memoExport`), 공사 작업 순서
   일정·예상(`workSequence`)·모아 보기(`workSequenceOverview`)·연도·현장 필터(`workSequenceFilter`), 고정지출 달 평균(`fixedExpense`), 고정지출 자동 등록 결제일·이번 달 상태·은행 겹침(`recurringExpense`), 자동 백업 실행 기록(`autoBackupStatus`), 저장 호출 실패 안내·자동으로 다시 보내기(`actionError`), 연결 끊김에 두 번 저장 막기(`idempotentSave`), 엑셀 장 이름 다듬기(`sheetName` — 거래처 이름에 "/" 등이 있으면 엑셀 받기가 아무 말 없이 안 됐음, `xlsxExport`가 모든 장에), 매입매출 위 반기 세금계산서(`taxInvoiceSummary`), 거래처별 이전 품목(`clientItemHistory`), 세무사 열람·올해 예상 매입(`taxReview`)·세무사 계정 대행구매 합계(`projectTxLoad`), 사업 첫해(`businessYear`), 중간 업체 수수료(`intermediaryFee`), 공구명세서 이름 [ ] 메모(`toolNameNote`), 공구명세서 합쳐서 새로 작성(`toolChecklistMerge`), 화성 반입반출증 양식 자리·엑셀 칸·선(`hwaseongPermit`), 같은 날 순서·한 번에 넣는 줄의 등록 시각·넣은 순서 id(`entryOrder`), 매입매출 등록 여러 날짜(`multiDate`), 등록 품목 줄마다 프로젝트·카테고리·결제수단(`transactionLines`), 목록 기본 순서(`listOrder`),
   매입매출장 글자 검색(`ledgerSearch`), 은행 거래 검색·금액 낱말·연·월별 색인·주소(`bankSearch`), 찾은 글자 강조(`searchHighlight`), SQL 실행 상태(`sqlStatus`), 파일 저장 공간(`storageUsage`), 메모장 구분(`memoCategories`), 거래 일괄
-  변경 나눠 바꾸기(`bulkUpdate`)·일괄 변경 칸(`transactionBulkEdit`), 챙길 거래 창(`transactionWatch`)·수정 팝업 주소(`ledgerLinks`), 은행 → 장부 올리기·등록 취소 판단(`bankLedger`), 크론 비밀값 비교(`cronAuth`), 로그인 안내 문구(`loginError`), 일용직 사용내역서 소계 묶음·N일째(`dailyWorkerStatement`), 일용직 근로자 명단 엑셀·인쇄 칸(`dailyWorkerRoster`), 일용직 사용내역 고르기·사용내역 비교(`dailyWorkerCompare`), 할 일 달력 날짜·순서·순서 바꾸기·지난 일·대시보드 할 일 창·1순위 정렬·113 전(`todos`), 앱 시작 화면(`startPage`), 출장비 거르기·출장 묶음·합계·평균(`tripExpense`), 알림 보낼 내용·결과 문구·기기 이름(`push`), 아침 1순위 할 일 알림 고르기·글(`todoPush`), 반복 할 일 날짜·만들 몫·예정·고친 뒤·해 넘김·1순위 입력(`todoRules`)·한 번에 만들기·그날 맨 아래·112 전·1순위 반복(`todoRuleLoad`), 한국 날짜·1월 1일 새벽(`kstDate`)의 검사가
+  변경 나눠 바꾸기(`bulkUpdate`)·일괄 변경 칸(`transactionBulkEdit`), 챙길 거래 창(`transactionWatch`)·수정 팝업 주소(`ledgerLinks`), 은행 → 장부 올리기·등록 취소 판단(`bankLedger`), 크론 비밀값 비교(`cronAuth`), 로그인 안내 문구(`loginError`), 일용직 사용내역서 소계 묶음·N일째(`dailyWorkerStatement`), 일용직 근로자 명단 엑셀·인쇄 칸(`dailyWorkerRoster`), 일용직 체류자격·만료일 색(`dailyWorkerVisa`)·일괄 변경(`dailyWorkerBulkEdit`), 일용직 사용내역 고르기·사용내역 비교(`dailyWorkerCompare`), 할 일 달력 날짜·순서·순서 바꾸기·지난 일·대시보드 할 일 창·1순위 정렬·113 전(`todos`), 앱 시작 화면(`startPage`), 출장비 거르기·출장 묶음·합계·평균(`tripExpense`), 알림 보낼 내용·결과 문구·기기 이름(`push`), 아침 1순위 할 일 알림 고르기·글(`todoPush`), 반복 할 일 날짜·만들 몫·예정·고친 뒤·해 넘김·1순위 입력(`todoRules`)·한 번에 만들기·그날 맨 아래·112 전·1순위 반복(`todoRuleLoad`), 한국 날짜·1월 1일 새벽(`kstDate`)의 검사가
   `app/src/lib/__tests__/`에 있음. 별도 라이브러리 없이
   Node 내장 `node:test`로 .ts를 바로 실행(`app/scripts/test-hooks.mjs`가 `@/` 경로 연결).
   계산 함수를 새로 만들거나 화면 안에 있던 계산을 `lib/`로 옮기면 검사도 같이 추가할 것.

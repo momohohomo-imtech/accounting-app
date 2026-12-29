@@ -34,3 +34,13 @@ test("제목·요약", () => {
   assert.equal(rosterSummary([{ status: "active" }, { status: "ended" }, { status: "active" }]), "총 3명 (근무중 2 · 종료 1)");
   assert.equal(rosterSummary([]), "총 0명 (근무중 0 · 종료 0)");
 });
+
+test("체류자격·체류 만료일 칸: 119 뒤(visa)에만, 국적 바로 뒤", () => {
+  const w = [{ name: "가짜 일", nationality: "가짜나라", visa_status: "E-9", visa_expiry: "2027-03-31", status: "active" }];
+  const without = rosterTable(w, false);
+  assert.equal(without.headers.includes("체류자격"), false);
+  const withVisa = rosterTable(w, false, true);
+  const i = withVisa.headers.indexOf("국적");
+  assert.deepEqual(withVisa.headers.slice(i, i + 3), ["국적", "체류자격", "체류 만료일"]);
+  assert.deepEqual(withVisa.rows[0].slice(i, i + 3), ["가짜나라", "E-9 비전문취업", "2027-03-31"]);
+});

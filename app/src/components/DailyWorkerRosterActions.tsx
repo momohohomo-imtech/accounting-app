@@ -9,12 +9,21 @@ import { rosterSummary, rosterTable, rosterTitle, type RosterWorker } from "@/li
 // 일용직 근로자 명단 엑셀·PDF(인쇄)(12/29 사용자 요청). 지금 화면의 명단(인력사무소를 골랐으면 그 사무소만, 화면 기본 순서) 그대로.
 // 주민번호·은행·계좌번호는 체크칸을 켤 때만(기본 꺼짐 — 받을 때마다 고르기, 사용자 결정). PDF는 인쇄 창에서 "PDF로 저장"(A4 가로) —
 // 인쇄 때는 이 명단만 나오고 화면의 다른 칸은 숨김(페이지 쪽 print:hidden).
-export function DailyWorkerRosterActions({ workers, officeName }: { workers: RosterWorker[]; officeName: string | null }) {
+export function DailyWorkerRosterActions({
+  workers,
+  officeName,
+  visaReady = false,
+}: {
+  workers: RosterWorker[];
+  officeName: string | null;
+  /** 119 SQL 뒤면 체류자격·체류 만료일 칸도 */
+  visaReady?: boolean;
+}) {
   const [includePrivate, setIncludePrivate] = useState(false);
   const [busy, setBusy] = useState(false);
   const today = todayString();
   const title = rosterTitle(officeName, today);
-  const table = rosterTable(workers, includePrivate);
+  const table = rosterTable(workers, includePrivate, visaReady);
   const fileName = title.replace(/[\\/:*?"<>|]/g, "_");
 
   const excel = async () => {

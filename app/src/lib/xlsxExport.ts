@@ -657,6 +657,8 @@ type UsageStatementExportItem =
       monthlyCount: number;
       residentId: string;
       phone: string;
+      /** 체류자격(showVisa일 때만 칸이 생김) */
+      visa?: string;
       dailyWage: number | null;
       note: string;
     }
@@ -670,20 +672,24 @@ export async function downloadDailyWorkerUsageStatementXlsx(
   periodLabel: string,
   totalPaid: number,
   items: UsageStatementExportItem[],
-  monthlyDayLimit: number
+  monthlyDayLimit: number,
+  showVisa = false
 ) {
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet("일용직 사용내역서");
+  // 체류자격 칸(119 SQL 뒤, 12/29) — 전화번호 바로 뒤에 한 칸. 끼우면 일급·비고 칸 번호가 하나씩 밀림.
+  const lastCol = showVisa ? 9 : 8;
+  const withVisa = <T,>(before: T[], visa: T, after: T[]): T[] => (showVisa ? [...before, visa, ...after] : [...before, ...after]);
 
   const titleRow = ws.addRow([`일용직 사용내역서 — ${periodLabel}`]);
   titleRow.font = { bold: true, size: 14 };
-  ws.mergeCells(titleRow.number, 1, titleRow.number, 8);
+  ws.mergeCells(titleRow.number, 1, titleRow.number, lastCol);
 
   const totalRow = ws.addRow([`${periodLabel} 지급액 ${new Intl.NumberFormat("ko-KR").format(totalPaid)}원`]);
   totalRow.font = { bold: true, color: { argb: "FF1E293B" } };
-  ws.mergeCells(totalRow.number, 1, totalRow.number, 8);
+  ws.mergeCells(totalRow.number, 1, totalRow.number, lastCol);
 
-  const headerRow = ws.addRow(["사용일자", "현장", "이름", "누적일수", "주민번호", "전화번호", "일급", "비고"]);
+  const headerRow = ws.addRow(withVisa(["사용일자", "현장", "이름", "누적일수", "주민번호", "전화번호"], "체류자격", ["일급", "비고"]));
   headerRow.font = { bold: true, color: { argb: "FFFFFFFF" } };
   headerRow.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1E293B" } };
   headerRow.alignment = { horizontal: "center", vertical: "middle" };
@@ -695,23 +701,20 @@ export async function downloadDailyWorkerUsageStatementXlsx(
       continue;
     }
     if (item.kind === "subtotal") {
-      const row = ws.addRow(["", item.label, "", "", "", "", item.amount, ""]);
+      const row = ws.addRow(withVisa<string | number>(["", item.label, "", "", "", ""], "", [item.amount, ""]));
       row.font = { bold: true };
       row.eachCell({ includeEmpty: true }, (cell) => {
         cell.alignment = { horizontal: "center" };
       });
       continue;
     }
-    const row = ws.addRow([
-      item.use_date,
-      item.siteName,
-      item.name,
-      `${item.monthlyCount}일째`,
-      item.residentId,
-      item.phone,
-      item.dailyWage ?? "",
-      item.note,
-    ]);
+    const row = ws.addRow(
+      withVisa<string | number>(
+        [item.use_date, item.siteName, item.name, `${item.monthlyCount}일째`, item.residentId, item.phone],
+        item.visa ?? "-",
+        [item.dailyWage ?? "", item.note]
+      )
+    );
     row.eachCell({ includeEmpty: true }, (cell) => {
       cell.alignment = { horizontal: "center" };
     });
@@ -734,8 +737,14 @@ export async function downloadDailyWorkerUsageStatementXlsx(
   ws.getColumn(4).width = 10;
   ws.getColumn(5).width = 16;
   ws.getColumn(6).width = 16;
-  ws.getColumn(7).width = 12;
-  ws.getColumn(8).width = 20;
+  if (showVisa) {
+    ws.getColumn(7).width = 16;
+    ws.getColumn(8).width = 12;
+    ws.getColumn(9).width = 20;
+  } else {
+    ws.getColumn(7).width = 12;
+    ws.getColumn(8).width = 20;
+  }
 
   triggerDownload(await wb.xlsx.writeBuffer(), filename);
 }

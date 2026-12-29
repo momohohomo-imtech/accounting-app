@@ -10,6 +10,8 @@ export type StatementRow = {
   name: string;
   resident_id: string | null;
   phone: string | null;
+  /** 체류자격(119 SQL 뒤에만 — 세무사 제출용 사용내역서 칸) */
+  visa_status?: string | null;
   daily_wage: number | null;
   note: string | null;
   site_id: string | null;

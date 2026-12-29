@@ -8,6 +8,9 @@ import { DailyWorkerUsageStatementTable } from "@/components/DailyWorkerUsageSta
 import { DailyWorkerUsageStatementExportButtons } from "@/components/DailyWorkerUsageStatementExportButtons";
 import { nowKst } from "@/lib/kstDate";
 import { fetchAllRows, fetchAllData } from "@/lib/supabaseFetchAll";
+import { visaReady } from "@/lib/dailyWorkerVisa";
+
+type UsageWorker = { name: string; resident_id: string | null; phone: string | null; visa_status?: string | null };
 
 type UsageLogRow = {
   id: string;
@@ -16,7 +19,7 @@ type UsageLogRow = {
   note: string | null;
   daily_wage: number | null;
   site_id: string | null;
-  daily_workers: { name: string; resident_id: string | null; phone: string | null } | { name: string; resident_id: string | null; phone: string | null }[] | null;
+  daily_workers: UsageWorker | UsageWorker[] | null;
   sites: { name: string } | { name: string }[] | null;
 };
 
@@ -36,6 +39,8 @@ export async function DailyWorkerTaxSection({ year, month }: { year?: string; mo
       ? `${selectedYear}-12-31`
       : `${selectedYear}-${pad(selectedMonth)}-${pad(new Date(selectedYear, selectedMonth, 0).getDate())}`;
   const periodTitle = selectedMonth === "all" ? `${selectedYear}년 전체` : `${selectedYear}년 ${selectedMonth}월`;
+  // 체류자격 칸(119 SQL 뒤, 12/29 사용자 요청) — 실행 전엔 칸이 없어 조회에서도 뺌(넣으면 화면 전체가 오류)
+  const showVisa = await visaReady(supabase);
 
   const [{ data: offices }, { data: workers }, { data: sites }, { data: logs }, { data: firstLog }] = await Promise.all([
     supabase.from("daily_worker_offices").select("id, name").order("name"),
@@ -46,7 +51,7 @@ export async function DailyWorkerTaxSection({ year, month }: { year?: string; mo
       supabase
         .from("daily_worker_usage_logs")
         .select(
-          "id, use_date, daily_worker_id, note, daily_wage, site_id, daily_workers(name, resident_id, phone), sites(name)"
+          `id, use_date, daily_worker_id, note, daily_wage, site_id, daily_workers(name, resident_id, phone${showVisa ? ", visa_status" : ""}), sites(name)`
         )
         .gte("use_date", rangeStart)
         .lte("use_date", rangeEnd)
@@ -59,7 +64,7 @@ export async function DailyWorkerTaxSection({ year, month }: { year?: string; mo
 
   const statementRows = (logs ?? [])
     .map((l) => {
-      const worker = one(l.daily_workers) as { name: string; resident_id: string | null; phone: string | null } | undefined;
+      const worker = one(l.daily_workers) as UsageWorker | undefined;
       const site = one(l.sites) as { name: string } | undefined;
       return {
         id: l.id,
@@ -68,6 +73,7 @@ export async function DailyWorkerTaxSection({ year, month }: { year?: string; mo
         name: worker?.name ?? "-",
         resident_id: worker?.resident_id ?? null,
         phone: worker?.phone ?? null,
+        visa_status: worker?.visa_status ?? null,
         daily_wage: l.daily_wage,
         note: l.note,
         site_id: l.site_id,
@@ -91,7 +97,7 @@ export async function DailyWorkerTaxSection({ year, month }: { year?: string; mo
       <div className="print:hidden">
         <h2 className="text-lg font-semibold text-slate-900">세무사 제출용 — 일용직 사용내역서</h2>
         <p className="text-xs text-slate-400">
-          선택한 달(달에서 &ldquo;전체&rdquo;를 고르면 그 해 전체)에 사용한 일용직 근로자를 현장과 함께 등록해두면 사용일자·이름·주민번호·전화번호가 담긴 내역서로 보여줍니다. 소계는 현장 단위(연속일)로 묶입니다.
+          선택한 달(달에서 &ldquo;전체&rdquo;를 고르면 그 해 전체)에 사용한 일용직 근로자를 현장과 함께 등록해두면 사용일자·이름·주민번호·전화번호{showVisa ? "·체류자격" : ""}가 담긴 내역서로 보여줍니다. 소계는 현장 단위(연속일)로 묶입니다.
         </p>
       </div>
 
@@ -109,6 +115,7 @@ export async function DailyWorkerTaxSection({ year, month }: { year?: string; mo
           <DailyWorkerUsageStatementExportButtons
             rows={statementRows}
             periodLabel={selectedMonth === "all" ? `${selectedYear}년_전체` : `${selectedYear}년_${selectedMonth}월`}
+            showVisa={showVisa}
           />
           <p className="text-[11px] text-slate-400">PDF로 저장하려면 인쇄 대화상자의 대상(프린터)에서 &ldquo;PDF로 저장&rdquo;을 선택하세요.</p>
         </div>
@@ -128,6 +135,7 @@ export async function DailyWorkerTaxSection({ year, month }: { year?: string; mo
           rows={statementRows}
           workers={(workers ?? []).map((w) => ({ id: w.id, name: w.name }))}
           sites={sites ?? []}
+          showVisa={showVisa}
         />
       </div>
     </div>
