@@ -185,7 +185,12 @@ export function EntityTable({
    * 줄마다 체크칸(첫 칸, 인쇄 안 됨) — 체크한 줄이 있으면 표 위에 renderBar(체크한 id, 체크 풀기)를 띄움(프로젝트 일괄 변경, 11/27).
    * 바꾸는 건 지금 보이는 줄 중 체크한 것만 — 접힌 묶음 안 줄은 펼쳐야 고를 수 있고, 묶음 요약 줄은 체크칸 없음(lib/useRowSelection.ts).
    */
-  selectable?: { renderBar: (ids: string[], clear: () => void) => ReactNode; noun?: string };
+  selectable?: {
+    renderBar: (ids: string[], clear: () => void) => ReactNode;
+    noun?: string;
+    /** 체크한 줄(지금 보이는 줄 중)이 바뀔 때마다 — 표 밖 단추가 체크한 줄만 쓰게(일용직 명단 엑셀·인쇄, 12/29). */
+    onSelectionChange?: (ids: string[]) => void;
+  };
 }) {
   const confirm = useConfirm();
   const pending = useGlobalPending();
@@ -427,6 +432,16 @@ export function EntityTable({
   );
   const selection = useRowSelection(visibleRowIds);
   const selectNoun = selectable?.noun ?? "항목";
+  // 체크한 줄을 표 밖으로 알림 — selectable은 렌더마다 새 객체라 배열 대신 id를 이은 글자로 바뀜을 판단, 콜백은 ref로.
+  const onSelectionChange = selectable?.onSelectionChange;
+  const onSelectionChangeRef = useRef(onSelectionChange);
+  useEffect(() => {
+    onSelectionChangeRef.current = onSelectionChange;
+  }, [onSelectionChange]);
+  const chosenKey = selection.chosen.join(",");
+  useEffect(() => {
+    onSelectionChangeRef.current?.(chosenKey ? chosenKey.split(",") : []);
+  }, [chosenKey]);
 
   const editingRow = editPopup ? sortedRows.find((r) => r.id === editingId) : undefined;
   useEscapeKey(Boolean(editingRow), () => setEditingId(null));

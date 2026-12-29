@@ -66,8 +66,18 @@ export function rosterTable(workers: RosterWorker[], includePrivate: boolean, vi
 }
 
 /** 파일·인쇄 제목 — "일용직 근로자 명단(가짜 인력)_2026-12-29" */
-export function rosterTitle(officeName: string | null, today: string): string {
-  return `일용직 근로자 명단${officeName ? `(${officeName})` : ""}_${today}`;
+export function rosterTitle(officeName: string | null, today: string, selectedCount = 0): string {
+  return `일용직 근로자 명단${officeName ? `(${officeName})` : ""}${selectedCount > 0 ? `(선택 ${selectedCount}명)` : ""}_${today}`;
+}
+
+/**
+ * 받을 명단(12/29 사용자 요청 "선택한 일용공만 다운·인쇄") — 표에서 체크한 사람이 있으면 그 사람만(화면 순서 그대로),
+ * 없으면 지금 보이는 명단 전부. 체크한 id 중 지금 명단에 없는 것은 무시.
+ */
+export function pickRosterWorkers<T extends { id: string }>(workers: T[], selectedIds: string[]): T[] {
+  if (selectedIds.length === 0) return workers;
+  const chosen = new Set(selectedIds);
+  return workers.filter((w) => chosen.has(w.id));
 }
 
 /** 근무중·종료 인원 요약 — "총 5명 (근무중 3 · 종료 2)" */

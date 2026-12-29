@@ -1,7 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { CreatePanel } from "@/components/crud/CreatePanel";
 import { DailyWorkerListTable } from "@/components/DailyWorkerListTable";
-import { DailyWorkerRosterActions } from "@/components/DailyWorkerRosterActions";
 import {
   createDailyWorkerRecord,
   updateDailyWorkerRecord,
@@ -163,31 +162,31 @@ async function WorkerListSection({ officeId }: { officeId?: string }) {
         ))}
       </div>
 
-      {/* 명단 엑셀·PDF(12/29) — 지금 보이는 명단(고른 인력사무소)·화면 기본 순서 그대로 */}
-      <DailyWorkerRosterActions workers={filteredWorkers} officeName={officeName} visaReady={hasVisa} />
-
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm print:hidden">
-        {visaAlert && (
-          <p className="mb-3 text-sm">
-            <span className="font-semibold text-slate-700">체류 만료 확인(근무중):</span>{" "}
-            {visaAlert.expired > 0 && <span className="font-semibold text-red-600">만료 지남 {visaAlert.expired}명</span>}
-            {visaAlert.expired > 0 && visaAlert.soon > 0 && " · "}
-            {visaAlert.soon > 0 && <span className="font-semibold text-amber-600">{VISA_SOON_DAYS}일 안 만료 {visaAlert.soon}명</span>}
-            <span className="text-xs text-slate-400"> — 체류만료 칸 빨강 = 지남, 주황 = {VISA_SOON_DAYS}일 안</span>
-          </p>
-        )}
-        <DailyWorkerListTable
-          fields={fields}
-          rows={tableRows}
-          updateAction={updateDailyWorkerRecord}
-          deleteAction={deleteDailyWorkerRecord}
-          canEdit={canEdit}
-          offices={(offices ?? []).map((o) => ({ id: o.id as string, name: o.name as string }))}
-          visaReady={hasVisa}
-          gradeOptions={distinct("grade")}
-          nationalityOptions={distinct("nationality")}
-        />
-      </div>
+      {/* 명단 엑셀·PDF(12/29) — 지금 보이는 명단(고른 인력사무소)·화면 기본 순서, 표에서 체크하면 그 사람만 + 표 카드 */}
+      <DailyWorkerListTable
+        rosterWorkers={filteredWorkers}
+        officeName={officeName}
+        header={
+          visaAlert ? (
+            <p className="mb-3 text-sm">
+              <span className="font-semibold text-slate-700">체류 만료 확인(근무중):</span>{" "}
+              {visaAlert.expired > 0 && <span className="font-semibold text-red-600">만료 지남 {visaAlert.expired}명</span>}
+              {visaAlert.expired > 0 && visaAlert.soon > 0 && " · "}
+              {visaAlert.soon > 0 && <span className="font-semibold text-amber-600">{VISA_SOON_DAYS}일 안 만료 {visaAlert.soon}명</span>}
+              <span className="text-xs text-slate-400"> — 체류만료 칸 빨강 = 지남, 주황 = {VISA_SOON_DAYS}일 안</span>
+            </p>
+          ) : null
+        }
+        fields={fields}
+        rows={tableRows}
+        updateAction={updateDailyWorkerRecord}
+        deleteAction={deleteDailyWorkerRecord}
+        canEdit={canEdit}
+        offices={(offices ?? []).map((o) => ({ id: o.id as string, name: o.name as string }))}
+        visaReady={hasVisa}
+        gradeOptions={distinct("grade")}
+        nationalityOptions={distinct("nationality")}
+      />
     </div>
   );
 }

@@ -13,16 +13,24 @@ export function DailyWorkerRosterActions({
   workers,
   officeName,
   visaReady = false,
+  selectedCount = 0,
+  canSelect = false,
 }: {
+  /** 받을 명단 — 표에서 체크한 사람이 있으면 그 사람만(pickRosterWorkers) */
   workers: RosterWorker[];
   officeName: string | null;
   /** 119 SQL 뒤면 체류자격·체류 만료일 칸도 */
   visaReady?: boolean;
+  /** 표에서 체크한 사람 수(0 = 체크 없음 → 보이는 명단 전부) — 단추 글자·제목에 "선택 N명" */
+  selectedCount?: number;
+  /** 표에 체크칸이 있을 때(관리자·직원)만 "체크하면 그 사람만" 안내 */
+  canSelect?: boolean;
 }) {
   const [includePrivate, setIncludePrivate] = useState(false);
   const [busy, setBusy] = useState(false);
   const today = todayString();
-  const title = rosterTitle(officeName, today);
+  const title = rosterTitle(officeName, today, selectedCount);
+  const scope = selectedCount > 0 ? `선택 ${selectedCount}명 ` : "";
   const table = rosterTable(workers, includePrivate, visaReady);
   const fileName = title.replace(/[\\/:*?"<>|]/g, "_");
 
@@ -41,15 +49,20 @@ export function DailyWorkerRosterActions({
   return (
     <>
       <div className="flex flex-wrap items-center justify-end gap-2 print:hidden">
+        {canSelect && (
+          <span className={selectedCount > 0 ? "text-xs font-semibold text-brand" : "text-xs text-slate-500"}>
+            {selectedCount > 0 ? "표에서 체크한 사람만 받습니다(체크를 풀면 전체)" : "표에서 체크하면 그 사람만 받습니다"}
+          </span>
+        )}
         <label className="flex items-center gap-1.5 text-sm text-slate-700">
           <input type="checkbox" checked={includePrivate} onChange={(e) => setIncludePrivate(e.target.checked)} />
           주민번호·계좌 포함
         </label>
         <Button size="sm" variant="secondary" onClick={excel} disabled={busy || workers.length === 0}>
-          엑셀
+          {scope}엑셀
         </Button>
         <Button size="sm" variant="secondary" onClick={() => window.print()} disabled={workers.length === 0}>
-          PDF·인쇄
+          {scope}PDF·인쇄
         </Button>
       </div>
       {includePrivate && (
@@ -62,7 +75,9 @@ export function DailyWorkerRosterActions({
       <style>{`@media print { @page { size: A4 landscape; margin: 10mm; } }`}</style>
       <div className="hidden print:block">
         <div className="mb-2 flex items-end justify-between">
-          <h2 className="text-base font-bold">일용직 근로자 명단{officeName ? ` (${officeName})` : ""}</h2>
+          <h2 className="text-base font-bold">일용직 근로자 명단{officeName ? ` (${officeName})` : ""}
+            {selectedCount > 0 ? ` — 선택 ${selectedCount}명` : ""}
+          </h2>
           <p className="text-[10px] text-slate-600">
             {rosterSummary(workers)} · 출력일 {today}
           </p>
