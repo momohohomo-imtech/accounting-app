@@ -49,7 +49,8 @@ export function DailyWorkerUsageStatementExportButtons({
 
     await downloadDailyWorkerUsageStatementXlsx(
       `일용직_사용내역서_${periodLabel}.xlsx`,
-      periodLabel,
+      // 파일 이름은 "2026년_12월", 엑셀 안 제목·지급액 줄은 띄어 써서 "2026년 12월"(12/29 상세 점검 — 예전엔 제목에도 "_")
+      periodLabel.replace(/_/g, " "),
       total,
       exportItems,
       MONTHLY_DAY_LIMIT,

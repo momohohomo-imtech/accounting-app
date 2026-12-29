@@ -37,6 +37,7 @@ test("이상한 값은 아무것도 안 바꾸고 이유", () => {
   assert.match(workerBulkPatchFromForm(from({ status: "gone" }), offices).error ?? "", /상태/);
   assert.match(workerBulkPatchFromForm(from({ visa_status: "Z-9" }), offices).error ?? "", /체류자격/);
   assert.match(workerBulkPatchFromForm(from({ visa_expiry: "2026-13-45x" }), offices).error ?? "", /만료일/);
+  assert.match(workerBulkPatchFromForm(from({ visa_expiry: "2026-02-30" }), offices).error ?? "", /만료일/);
   const ok = workerBulkPatchFromForm(from({ visa_status: "E-9", visa_expiry: "2027-03-31" }), offices);
   assert.deepEqual(ok.patch, { visa_status: "E-9", visa_expiry: "2027-03-31" });
 });

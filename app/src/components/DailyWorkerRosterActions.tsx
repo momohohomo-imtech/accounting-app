@@ -37,10 +37,15 @@ export function DailyWorkerRosterActions({
   const excel = async () => {
     setBusy(true);
     try {
-      await downloadXlsx(`${fileName}.xlsx`, table.headers, table.rows, "근로자 명단", [
-        [title.replace("_", " · ")],
-        [rosterSummary(workers)],
-      ]);
+      await downloadXlsx(
+        `${fileName}.xlsx`,
+        table.headers,
+        table.rows,
+        "근로자 명단",
+        [[title.replace("_", " · ")], [rosterSummary(workers)]],
+        // 엑셀에서 바로 인쇄해도 PDF·인쇄와 같은 A4 가로 한 폭(칸이 많아 세로면 여러 장으로 나뉨)
+        { paperSize: 9, orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0 }
+      );
     } finally {
       setBusy(false);
     }

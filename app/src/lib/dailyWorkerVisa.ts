@@ -31,6 +31,25 @@ export function isVisaOption(value: string): boolean {
   return VISA_OPTIONS.some((o) => o.value === value);
 }
 
+/**
+ * 수정 칸의 체류자격 고르기 항목 — 맨 앞 빈칸(없으면 체류자격을 안 적은 근로자를 고칠 때 첫 항목이 저절로 저장됨) + 목록 +
+ * 근로자에게 저장돼 있는데 목록에 없는 값(목록을 바꾸기 전 값·SQL 편집기로 넣은 값). 없는 값을 항목에서 빼면 그 근로자를 고칠 때
+ * 고르기 칸이 빈칸으로 보여 다른 칸만 고쳐도 체류자격이 지워졌음(메모장 구분 memoCategoryTabs와 같은 이유).
+ */
+export function visaSelectOptions(storedValues: (string | null | undefined)[]): { value: string; label: string }[] {
+  const extra = Array.from(
+    new Set(storedValues.map((v) => (v ?? "").trim()).filter((v) => v && !isVisaOption(v)))
+  ).sort((a, b) => a.localeCompare(b, "ko"));
+  return [{ value: "", label: "— 선택 안 함 —" }, ...VISA_OPTIONS, ...extra.map((v) => ({ value: v, label: `${v} (목록에 없음)` }))];
+}
+
+/** "YYYY-MM-DD" 모양이고 실제 있는 날짜인지(2026-02-30 같은 날은 아님) — 체류 만료일 저장 전 검사 */
+export function isDateString(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const t = Date.parse(`${value}T00:00:00Z`);
+  return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === value;
+}
+
 export const VISA_SOON_DAYS = 30;
 
 export type VisaExpiryState = { kind: "none" } | { kind: "expired"; days: number } | { kind: "soon"; days: number } | { kind: "ok"; days: number };

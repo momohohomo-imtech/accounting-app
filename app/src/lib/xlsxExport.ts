@@ -1,4 +1,5 @@
 import ExcelJS from "exceljs";
+import { isTitleRow, xlsxColumnWidths } from "@/lib/xlsxColumnWidths";
 import { workTitleOneLine } from "@/lib/workLogSummary";
 import type { MonthCell } from "@/lib/calendar";
 import { WEEKDAY_LABELS } from "@/lib/calendar";
@@ -42,6 +43,8 @@ export type XlsxSheet = {
   headers: string[];
   rows: (string | number)[][];
   leadingRows?: (string | number)[][];
+  /** 엑셀에서 바로 인쇄할 때 용지·방향(없으면 엑셀 기본) — 일용직 근로자 명단은 A4 가로 한 폭 */
+  pageSetup?: Partial<ExcelJS.PageSetup>;
 };
 
 export async function downloadXlsx(
@@ -49,9 +52,10 @@ export async function downloadXlsx(
   headers: string[],
   rows: (string | number)[][],
   sheetName = "Sheet1",
-  leadingRows: (string | number)[][] = []
+  leadingRows: (string | number)[][] = [],
+  pageSetup?: Partial<ExcelJS.PageSetup>
 ) {
-  await downloadXlsxSheets(filename, [{ name: sheetName, headers, rows, leadingRows }]);
+  await downloadXlsxSheets(filename, [{ name: sheetName, headers, rows, leadingRows, pageSetup }]);
 }
 
 // 시트 여러 개짜리 엑셀(통합 보고서 — 프로젝트별·매입내역·대행구매·받은 돈 내역). 시트마다 downloadXlsx와 같은 모양.
@@ -61,9 +65,12 @@ export async function downloadXlsxSheets(filename: string, sheets: XlsxSheet[]) 
   triggerDownload(await wb.xlsx.writeBuffer(), filename);
 }
 
-function addSheet(wb: ExcelJS.Workbook, { name: sheetName, headers, rows, leadingRows = [] }: XlsxSheet) {
+function addSheet(wb: ExcelJS.Workbook, { name: sheetName, headers, rows, leadingRows = [], pageSetup }: XlsxSheet) {
   // 장 이름에 거래처·카테고리 이름이 들어가는 엑셀이 있어서 엑셀이 안 받는 글자는 다듬음(lib/sheetName.ts)
-  const ws = wb.addWorksheet(safeSheetName(sheetName), { views: [{ state: "frozen", ySplit: leadingRows.length + 1 }] });
+  const ws = wb.addWorksheet(safeSheetName(sheetName), {
+    views: [{ state: "frozen", ySplit: leadingRows.length + 1 }],
+    ...(pageSetup ? { pageSetup } : {}),
+  });
 
   leadingRows.forEach((r, i) => {
     const row = ws.addRow(r);
@@ -79,21 +86,18 @@ function addSheet(wb: ExcelJS.Workbook, { name: sheetName, headers, rows, leadin
   ws.addRows(rows);
 
   const thin = { style: "thin" as const, color: { argb: "FFCBD5E1" } };
-  ws.eachRow((row) => {
+  ws.eachRow((row, rowNumber) => {
+    // 표 위 한 칸짜리 제목·요약 줄은 테두리 없이(옆 칸으로 넘친 글자에 칸 선이 지나가지 않게 — lib/xlsxColumnWidths.ts)
+    const leading = rowNumber <= leadingRows.length ? leadingRows[rowNumber - 1] : null;
+    if (leading && isTitleRow(leading)) return;
     row.eachCell({ includeEmpty: true }, (cell) => {
       cell.border = { top: thin, left: thin, bottom: thin, right: thin };
     });
   });
 
-  const colCount = Math.max(headers.length, ...leadingRows.map((r) => r.length), ...rows.map((r) => r.length), 1);
-  for (let i = 1; i <= colCount; i++) {
-    let maxLen = String(headers[i - 1] ?? "").length;
-    ws.eachRow((row) => {
-      const len = String(row.getCell(i).value ?? "").length;
-      if (len > maxLen) maxLen = len;
-    });
-    ws.getColumn(i).width = Math.min(Math.max(maxLen + 2, 10), 40);
-  }
+  xlsxColumnWidths(headers, rows, leadingRows).forEach((width, i) => {
+    ws.getColumn(i + 1).width = width;
+  });
 }
 
 // 메모 한 장(공사 메모·품질관리 노하우·공구 메모) — "항목 | 내용" 두 칸짜리 문서(lib/memoExport.ts). 내용 칸은 줄바꿈해서 다 보이게
@@ -676,7 +680,10 @@ export async function downloadDailyWorkerUsageStatementXlsx(
   showVisa = false
 ) {
   const wb = new ExcelJS.Workbook();
-  const ws = wb.addWorksheet("일용직 사용내역서");
+  // 엑셀에서 바로 인쇄해도 A4 세로 한 폭(체류자격 칸이 들어가 9칸 — 12/29 상세 점검, 예전엔 인쇄 설정이 없어 오른쪽 칸이 둘째 장으로)
+  const ws = wb.addWorksheet("일용직 사용내역서", {
+    pageSetup: { paperSize: 9, orientation: "portrait", fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
+  });
   // 체류자격 칸(119 SQL 뒤, 12/29) — 전화번호 바로 뒤에 한 칸. 끼우면 일급·비고 칸 번호가 하나씩 밀림.
   const lastCol = showVisa ? 9 : 8;
   const withVisa = <T,>(before: T[], visa: T, after: T[]): T[] => (showVisa ? [...before, visa, ...after] : [...before, ...after]);

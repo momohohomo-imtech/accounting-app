@@ -62,6 +62,13 @@ export function DailyWorkerBulkEditBar({
   const [expiry, setExpiry] = useState("");
   const [clearExpiry, setClearExpiry] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // 칸을 바꾸면 지난 저장 실패 안내는 지움(새 값으로 다시 누를 때까지 예전 안내가 남아 헷갈리지 않게)
+  const edit =
+    <T,>(set: (v: T) => void) =>
+    (v: T) => {
+      set(v);
+      setError(null);
+    };
 
   const values: Record<string, string> = {
     office_id: office,
@@ -133,7 +140,7 @@ export function DailyWorkerBulkEditBar({
           </div>
           <div className="grid grid-cols-1 gap-x-6 gap-y-2 lg:grid-cols-3">
             <BulkRow label="인력사무소" changed={patch.office_id !== undefined}>
-              <select value={office} onChange={(e) => setOffice(e.target.value)} aria-label="인력사무소" className={inlineFieldClass}>
+              <select value={office} onChange={(e) => edit(setOffice)(e.target.value)} aria-label="인력사무소" className={inlineFieldClass}>
                 <option value={WORKER_BULK_KEEP}>— 그대로 —</option>
                 {offices.map((o) => (
                   <option key={o.id} value={o.id}>
@@ -143,7 +150,7 @@ export function DailyWorkerBulkEditBar({
               </select>
             </BulkRow>
             <BulkRow label="상태" changed={patch.status !== undefined}>
-              <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="상태" className={inlineFieldClass}>
+              <select value={status} onChange={(e) => edit(setStatus)(e.target.value)} aria-label="상태" className={inlineFieldClass}>
                 <option value={WORKER_BULK_KEEP}>— 그대로 —</option>
                 {WORKER_STATUS_OPTIONS.map((o) => (
                   <option key={o.value} value={o.value}>
@@ -155,7 +162,7 @@ export function DailyWorkerBulkEditBar({
             <BulkRow label="등급" changed={patch.grade !== undefined}>
               <input
                 value={grade}
-                onChange={(e) => setGrade(e.target.value)}
+                onChange={(e) => edit(setGrade)(e.target.value)}
                 list="worker-bulk-grades"
                 placeholder="그대로"
                 aria-label="등급"
@@ -170,7 +177,7 @@ export function DailyWorkerBulkEditBar({
             <BulkRow label="국적" changed={patch.nationality !== undefined}>
               <input
                 value={nationality}
-                onChange={(e) => setNationality(e.target.value)}
+                onChange={(e) => edit(setNationality)(e.target.value)}
                 list="worker-bulk-nationalities"
                 placeholder="그대로"
                 aria-label="국적"
@@ -184,7 +191,7 @@ export function DailyWorkerBulkEditBar({
             </BulkRow>
             {visaReady && (
               <BulkRow label="체류자격" changed={patch.visa_status !== undefined}>
-                <select value={visa} onChange={(e) => setVisa(e.target.value)} aria-label="체류자격" className={inlineFieldClass}>
+                <select value={visa} onChange={(e) => edit(setVisa)(e.target.value)} aria-label="체류자격" className={inlineFieldClass}>
                   <option value={WORKER_BULK_KEEP}>— 그대로 —</option>
                   {VISA_OPTIONS.map((o) => (
                     <option key={o.value} value={o.value}>
@@ -201,15 +208,12 @@ export function DailyWorkerBulkEditBar({
                   type="date"
                   value={expiry}
                   disabled={clearExpiry}
-                  onChange={(e) => {
-                    setExpiry(e.target.value);
-                    setError(null);
-                  }}
+                  onChange={(e) => edit(setExpiry)(e.target.value)}
                   aria-label="체류 만료일"
                   className={`${inlineFieldClass} w-40`}
                 />
                 <label className="flex items-center gap-1 text-xs text-slate-600">
-                  <input type="checkbox" checked={clearExpiry} onChange={(e) => setClearExpiry(e.target.checked)} />
+                  <input type="checkbox" checked={clearExpiry} onChange={(e) => edit(setClearExpiry)(e.target.checked)} />
                   빈칸으로
                 </label>
               </BulkRow>

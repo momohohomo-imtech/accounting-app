@@ -1,7 +1,7 @@
 // 일용직 근로자 일괄 변경(12/29 사용자 요청 "한 번에 여러 명 선택해서 일괄 편집", 사용자 결정 "인력사무소·상태, 등급, 국적·체류자격(·만료일)")
 // — "일용직 근로자" 탭 표에서 체크한 근로자의 바꿀 칸만 한 번에. 고르지 않은 칸("그대로"·빈칸)은 안 바뀜. 이름·연락처·주민번호·계좌는
 // 사람마다 달라서 여기서 안 바꿈. 체류자격·만료일은 119 SQL 뒤에만. 검사: dailyWorkerBulkEdit.test.ts
-import { isVisaOption, visaLabel } from "@/lib/dailyWorkerVisa";
+import { isDateString, isVisaOption, visaLabel } from "@/lib/dailyWorkerVisa";
 
 export const WORKER_BULK_KEEP = "__keep__";
 /** 체류자격·만료일을 빈칸으로 */
@@ -51,7 +51,7 @@ export function workerBulkPatchFromForm(
   const expiry = (get("visa_expiry") ?? "").trim();
   if (expiry === WORKER_BULK_CLEAR) patch.visa_expiry = null;
   else if (expiry) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(expiry) || Number.isNaN(Date.parse(`${expiry}T00:00:00Z`))) {
+    if (!isDateString(expiry)) {
       return { patch: {}, error: "체류 만료일 날짜가 올바르지 않습니다." };
     }
     patch.visa_expiry = expiry;

@@ -3,11 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { deleteBlockReason, deleteErrorMessage, DAILY_WORKER_LINKS } from "@/lib/deleteGuard";
-import { isVisaOption, visaReady } from "@/lib/dailyWorkerVisa";
+import { isDateString, isVisaOption, visaReady } from "@/lib/dailyWorkerVisa";
 import { workerBulkFieldCount, workerBulkHasVisa, workerBulkPatchFromForm } from "@/lib/dailyWorkerBulkEdit";
 import { updateInChunks } from "@/lib/bulkUpdate";
 
-function parse(formData: FormData) {
+/** currentVisa: 수정할 때 그 근로자에게 지금 저장된 체류자격 — 목록에 없는 예전 값이어도 그대로 두는 건 허용 */
+function parse(formData: FormData, currentVisa: string | null = null) {
   const row: Record<string, string | null> = {
     office_id: String(formData.get("office_id")),
     name: String(formData.get("name") ?? ""),
@@ -27,10 +28,14 @@ function parse(formData: FormData) {
   // 체류자격·만료일(119 SQL) — 칸이 폼에 있을 때만(119 실행 전엔 화면이 칸을 숨겨서 안 보냄 → 없는 칸을 저장하지 않음)
   if (formData.has("visa_status")) {
     const visa = String(formData.get("visa_status") ?? "").trim();
-    if (visa && !isVisaOption(visa)) return { error: "체류자격을 목록에서 골라 주세요." as const };
+    if (visa && !isVisaOption(visa) && visa !== (currentVisa ?? "").trim()) return { error: "체류자격을 목록에서 골라 주세요." as const };
     row.visa_status = visa || null;
   }
-  if (formData.has("visa_expiry")) row.visa_expiry = String(formData.get("visa_expiry") ?? "").trim() || null;
+  if (formData.has("visa_expiry")) {
+    const expiry = String(formData.get("visa_expiry") ?? "").trim();
+    if (expiry && !isDateString(expiry)) return { error: "체류 만료일 날짜가 올바르지 않습니다." as const };
+    row.visa_expiry = expiry || null;
+  }
   return { row };
 }
 
@@ -46,7 +51,15 @@ export async function createDailyWorkerRecord(formData: FormData) {
 export async function updateDailyWorkerRecord(formData: FormData) {
   const supabase = await createClient();
   const id = String(formData.get("id"));
-  const parsed = parse(formData);
+  // 목록에 없는 체류자격이 오면 지금 저장된 값인지 확인(예전 값은 그대로 두기만 허용 — 새로 고르는 건 목록에서만)
+  const visaIn = formData.has("visa_status") ? String(formData.get("visa_status") ?? "").trim() : "";
+  let currentVisa: string | null = null;
+  if (visaIn && !isVisaOption(visaIn)) {
+    const { data: current, error: currentError } = await supabase.from("daily_workers").select("visa_status").eq("id", id).maybeSingle();
+    if (currentError) return { error: currentError.message };
+    currentVisa = (current?.visa_status as string | null | undefined) ?? null;
+  }
+  const parsed = parse(formData, currentVisa);
   if ("error" in parsed) return { error: parsed.error };
   const { error } = await supabase.from("daily_workers").update(parsed.row).eq("id", id);
   if (error) return { error: error.message };

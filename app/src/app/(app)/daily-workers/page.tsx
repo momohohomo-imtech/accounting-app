@@ -18,7 +18,7 @@ import { fetchAllRows } from "@/lib/supabaseFetchAll";
 import { dailyWorkersOrder } from "@/lib/listOrder";
 import { getCurrentRole } from "@/lib/currentRole";
 import { nowKstParts } from "@/lib/kstDate";
-import { VISA_OPTIONS, visaAlertSummary, visaExpiryState, visaReady, VISA_SOON_DAYS } from "@/lib/dailyWorkerVisa";
+import { visaAlertSummary, visaExpiryState, visaReady, visaSelectOptions, VISA_SOON_DAYS } from "@/lib/dailyWorkerVisa";
 
 const TABS = [
   { key: "list", label: "일용직 근로자" },
@@ -86,7 +86,9 @@ async function WorkerListSection({ officeId }: { officeId?: string }) {
     const st = hasVisa
       ? visaExpiryState(w.visa_status as string | null, w.visa_expiry as string | null, today)
       : { kind: "none" as const };
-    return { ...w, _visa_expired: st.kind === "expired", _visa_soon: st.kind === "soon" };
+    // 체류자격은 앞뒤 빈칸을 뺀 값으로(SQL로 넣은 " C-3 " 등) — 수정 칸 기본값이 고르기 항목(visaSelectOptions)과 맞아야 저장 때 안 지워짐
+    const visa = hasVisa ? { visa_status: typeof w.visa_status === "string" ? w.visa_status.trim() || null : null } : {};
+    return { ...w, ...visa, _visa_expired: st.kind === "expired", _visa_soon: st.kind === "soon" };
   });
   const visaAlert = hasVisa ? visaAlertSummary(filteredWorkers, today) : null;
   const distinct = (key: string) =>
@@ -114,8 +116,13 @@ async function WorkerListSection({ officeId }: { officeId?: string }) {
     // 체류자격·만료일(12/29 사용자 요청, 119 SQL — 실행 전엔 칸을 숨기고 저장하지 않음)
     ...(hasVisa
       ? ([
-          // 빈칸 항목을 맨 앞에 — 없으면 체류자격을 안 적은 근로자를 고칠 때 첫 항목(내국인)이 저절로 저장됨
-          { name: "visa_status", label: "체류자격", type: "select", options: [{ value: "", label: "— 선택 안 함 —" }, ...VISA_OPTIONS] },
+          // 빈칸 항목 맨 앞 + 목록 + 저장된 예전 값(목록에 없는 값) — 고칠 때 체류자격이 저절로 바뀌거나 지워지지 않게(visaSelectOptions)
+          {
+            name: "visa_status",
+            label: "체류자격",
+            type: "select",
+            options: visaSelectOptions(workers.map((w) => (typeof w.visa_status === "string" ? w.visa_status : null))),
+          },
           {
             name: "visa_expiry",
             label: "체류 만료일",
