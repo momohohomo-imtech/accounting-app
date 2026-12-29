@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { CreatePanel } from "@/components/crud/CreatePanel";
 import { EntityTable } from "@/components/crud/EntityTable";
+import { DailyWorkerRosterActions } from "@/components/DailyWorkerRosterActions";
 import {
   createDailyWorkerRecord,
   updateDailyWorkerRecord,
@@ -111,11 +112,15 @@ async function WorkerListSection({ officeId }: { officeId?: string }) {
     { name: "memo", label: "메모", type: "textarea", hideInTable: true },
   ];
 
+  const officeName = officeId ? ((offices ?? []).find((o) => o.id === officeId)?.name ?? null) : null;
+
   return (
     <div className="space-y-6">
-      <CreatePanel title="일용직 근로자" fields={fields} createAction={createDailyWorkerRecord} />
+      <div className="print:hidden">
+        <CreatePanel title="일용직 근로자" fields={fields} createAction={createDailyWorkerRecord} />
+      </div>
 
-      <div className="flex flex-wrap gap-1">
+      <div className="flex flex-wrap gap-1 print:hidden">
         <Pill href="/daily-workers?tab=list" active={!officeId}>
           전체
         </Pill>
@@ -126,7 +131,10 @@ async function WorkerListSection({ officeId }: { officeId?: string }) {
         ))}
       </div>
 
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      {/* 명단 엑셀·PDF(12/29) — 지금 보이는 명단(고른 인력사무소)·화면 기본 순서 그대로 */}
+      <DailyWorkerRosterActions workers={filteredWorkers} officeName={officeName} />
+
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm print:hidden">
         <EntityTable
           fields={fields}
           rows={filteredWorkers}
