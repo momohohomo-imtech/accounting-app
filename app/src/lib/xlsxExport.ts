@@ -756,6 +756,104 @@ export async function downloadDailyWorkerUsageStatementXlsx(
   triggerDownload(await wb.xlsx.writeBuffer(), filename);
 }
 
+export type UsageByWorkerExportBlock = {
+  name: string;
+  residentId: string;
+  phone: string;
+  /** 체류자격(showVisa일 때만 머리 줄에) */
+  visa: string;
+  rows: { use_date: string; monthlyCount: number; siteName: string; dailyWage: number | null; note: string }[];
+  days: number;
+  amount: number;
+};
+
+// 세무사 제출용 사용내역서 — 근로자별(12/30 사용자 요청, 화면 `DailyWorkerUsageByWorkerTable`과 같은 모양): 사람마다 머리 줄(이름·주민번호·전화·
+// 체류자격 한 번) → 날짜 빠른 날부터 줄(번호·사용일자·일차·현장·일급·비고) → 소계, 맨 아래 전체 합계. 엑셀에서 바로 인쇄해도 A4 세로 한 폭.
+export function buildUsageByWorkerWorkbook(
+  periodLabel: string,
+  blocks: UsageByWorkerExportBlock[],
+  monthlyDayLimit: number,
+  showVisa = false
+) {
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet("근로자별 사용내역서", {
+    pageSetup: { paperSize: 9, orientation: "portrait", fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
+  });
+  const lastCol = 6;
+  const won = (n: number) => new Intl.NumberFormat("ko-KR").format(n);
+  const total = {
+    workers: blocks.length,
+    days: blocks.reduce((s, b) => s + b.days, 0),
+    amount: blocks.reduce((s, b) => s + b.amount, 0),
+  };
+
+  const titleRow = ws.addRow([`일용직 사용내역서(근로자별) — ${periodLabel}`]);
+  titleRow.font = { bold: true, size: 14 };
+  ws.mergeCells(titleRow.number, 1, titleRow.number, lastCol);
+  const totalRow = ws.addRow([`${periodLabel} 지급액 ${won(total.amount)}원 (${total.workers}명 · ${total.days}일)`]);
+  totalRow.font = { bold: true, color: { argb: "FF1E293B" } };
+  ws.mergeCells(totalRow.number, 1, totalRow.number, lastCol);
+
+  const headerRow = ws.addRow(["번호", "사용일자", "일차", "현장", "일급", "비고"]);
+  headerRow.font = { bold: true, color: { argb: "FFFFFFFF" } };
+  headerRow.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1E293B" } };
+  headerRow.alignment = { horizontal: "center", vertical: "middle" };
+  const headerRowNumber = headerRow.number;
+  const gapRows = new Set<number>();
+
+  blocks.forEach((block, bi) => {
+    if (bi > 0) gapRows.add(ws.addRow([]).number);
+    const info = [block.name, `주민번호 ${block.residentId}`, `전화 ${block.phone}`];
+    if (showVisa) info.push(`체류자격 ${block.visa}`);
+    const person = ws.addRow([info.join("    ")]);
+    ws.mergeCells(person.number, 1, person.number, lastCol);
+    person.font = { bold: true };
+    person.getCell(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF1F5F9" } };
+    block.rows.forEach((r, i) => {
+      const row = ws.addRow([i + 1, r.use_date, `${r.monthlyCount}일째`, r.siteName, r.dailyWage ?? "", r.note]);
+      row.eachCell({ includeEmpty: true }, (cell) => {
+        cell.alignment = { horizontal: "center" };
+      });
+      row.getCell(5).alignment = { horizontal: "right" };
+      row.getCell(5).numFmt = "#,##0";
+      if (r.monthlyCount > monthlyDayLimit) row.getCell(3).font = { bold: true, color: { argb: "FFDC2626" } };
+    });
+    const sub = ws.addRow([`${block.name} 소계 (${block.days}일)`, "", "", "", block.amount, ""]);
+    ws.mergeCells(sub.number, 1, sub.number, 4);
+    sub.font = { bold: true };
+    sub.getCell(5).numFmt = "#,##0";
+    sub.getCell(5).alignment = { horizontal: "right" };
+  });
+
+  if (blocks.length > 0) {
+    const foot = ws.addRow([`전체 합계 (${total.workers}명 · ${total.days}일)`, "", "", "", total.amount, ""]);
+    ws.mergeCells(foot.number, 1, foot.number, 4);
+    foot.font = { bold: true };
+    foot.getCell(1).alignment = { horizontal: "center" };
+    foot.getCell(5).numFmt = "#,##0";
+    foot.getCell(5).alignment = { horizontal: "right" };
+  }
+
+  const thin = { style: "thin" as const, color: { argb: "FFCBD5E1" } };
+  ws.eachRow((row, rowNumber) => {
+    if (rowNumber < headerRowNumber || gapRows.has(rowNumber)) return;
+    for (let c = 1; c <= lastCol; c++) row.getCell(c).border = { top: thin, left: thin, bottom: thin, right: thin };
+  });
+  [7, 12, 9, 22, 13, 20].forEach((w, i) => (ws.getColumn(i + 1).width = w));
+  return wb;
+}
+
+export async function downloadUsageByWorkerXlsx(
+  filename: string,
+  periodLabel: string,
+  blocks: UsageByWorkerExportBlock[],
+  monthlyDayLimit: number,
+  showVisa = false
+) {
+  const wb = buildUsageByWorkerWorkbook(periodLabel, blocks, monthlyDayLimit, showVisa);
+  triggerDownload(await wb.xlsx.writeBuffer(), filename);
+}
+
 export type QuoteTemplateData = {
   title: string;
   clientName: string;
