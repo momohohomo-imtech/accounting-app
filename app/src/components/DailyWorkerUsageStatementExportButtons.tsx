@@ -1,27 +1,58 @@
 "use client";
 
-import { downloadDailyWorkerUsageStatementXlsx } from "@/lib/xlsxExport";
+import { downloadDailyWorkerUsageStatementXlsx, downloadUsageByWorkerXlsx } from "@/lib/xlsxExport";
 import { Button } from "@/components/ui/Button";
 import { PrintButton } from "@/components/PrintButton";
 import { visaLabel } from "@/lib/dailyWorkerVisa";
 import {
   buildStatementBlocks,
+  buildWorkerBlocks,
   blockDateLabel,
   MONTHLY_DAY_LIMIT,
+  siteLabel,
   type StatementRow,
+  type StatementView,
 } from "@/lib/dailyWorkerStatement";
 
 export function DailyWorkerUsageStatementExportButtons({
   rows,
   periodLabel,
   showVisa = false,
+  view = "date",
 }: {
   rows: StatementRow[];
   periodLabel: string;
   /** 체류자격 칸(119 SQL 뒤) */
   showVisa?: boolean;
+  /** 근로자별 보기면 근로자별 엑셀(12/30) — 인쇄는 화면에 보이는 양식 그대로 */
+  view?: StatementView;
 }) {
   async function handleExport() {
+    if (view === "worker") {
+      const blocks = buildWorkerBlocks(rows).map((b) => ({
+        name: b.name,
+        residentId: b.residentId || "-",
+        phone: b.phone || "-",
+        visa: visaLabel(b.visaStatus) || "-",
+        rows: b.rows.map((r) => ({
+          use_date: r.use_date,
+          monthlyCount: r.monthlyCount,
+          siteName: siteLabel(r),
+          dailyWage: r.daily_wage,
+          note: r.note ?? "-",
+        })),
+        days: b.days,
+        amount: b.amount,
+      }));
+      await downloadUsageByWorkerXlsx(
+        `일용직_사용내역서_근로자별_${periodLabel}.xlsx`,
+        periodLabel.replace(/_/g, " "),
+        blocks,
+        MONTHLY_DAY_LIMIT,
+        showVisa
+      );
+      return;
+    }
     const blocks = buildStatementBlocks(rows);
     const total = rows.reduce((s, r) => s + (r.daily_wage ?? 0), 0);
 

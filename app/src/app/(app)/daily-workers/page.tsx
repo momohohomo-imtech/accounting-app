@@ -40,9 +40,10 @@ export default async function DailyWorkersPage({
     month?: string;
     months?: string;
     client?: string;
+    view?: string;
   }>;
 }) {
-  const { tab, office_id, year, month, months, client } = await searchParams;
+  const { tab, office_id, year, month, months, client, view } = await searchParams;
   const active = tab ?? "list";
 
   return (
@@ -54,7 +55,7 @@ export default async function DailyWorkersPage({
       {active === "offices" && <DailyWorkerOfficesSection />}
       {active === "access" && <AccessListsSection year={year} month={month} />}
       {active === "usage" && <DailyWorkerUsageSection year={year} months={months} client={client} />}
-      {active === "tax" && <DailyWorkerTaxSection year={year} month={month} />}
+      {active === "tax" && <DailyWorkerTaxSection year={year} month={month} view={view} />}
       {active === "compare" && <DailyWorkerCompareSection year={year} months={months} />}
       {active === "list" && <WorkerListSection officeId={office_id} />}
     </div>
