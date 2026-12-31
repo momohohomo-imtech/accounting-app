@@ -44,7 +44,8 @@ export default async function BankPage({
 }) {
   const { year, period, deposit, withdrawal, excludeAccounts, q, flag } = await searchParams;
   const [supabase, role] = await Promise.all([createClient(), getCurrentRole()]);
-  // 세무사 계정은 보기·검색만(12/10 — 115 SQL이 읽기 권한): 등록·수정·삭제·계좌 관리·통장 메모(사용자 결정 "안 보이게")·잔액 맞추기는 숨김
+  // 세무사 계정은 12/31부터 이 화면에 못 들어옴(사용자 요청 "은행거래 막아줘요" — 미들웨어가 돌려보내고 121 SQL이 DB 읽기도 막음).
+  // 12/10~12/30엔 보기·검색만 열었던 자리 — 혹시 들어와도 등록·수정·삭제·계좌 관리·통장 메모·잔액 맞추기는 숨기게 분기는 남겨 둠.
   const readOnly = role === "tax_agent";
   const { year: currentYear, month: currentMonth, day: currentDay } = nowKst();
   // 연도 "all" = 모든 해(12/10 은행 거래 검색 — 이름·금액을 해와 상관없이 찾을 때). 그때 기간은 전체.

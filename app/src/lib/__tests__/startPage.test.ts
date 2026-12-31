@@ -19,13 +19,14 @@ test("고른 값 → 주소, 모르는 값·빈값은 기본 첫 화면", () => 
   assert.equal(startPathFor("/reports", "staff"), "/dashboard");
 });
 
-test("세무사 계정은 매입매출·은행만 — 다른 걸 골라 두었으면 매입매출", () => {
+test("세무사 계정은 매입매출만 — 다른 걸 골라 두었으면 매입매출", () => {
   assert.equal(defaultStartPath("tax_agent"), "/transactions");
   assert.equal(startPathFor("dashboard", "tax_agent"), "/transactions");
   assert.equal(startPathFor("todo", "tax_agent"), "/transactions");
-  assert.equal(startPathFor("bank", "tax_agent"), "/bank");
+  // 12/31 은행 다시 막음 — 예전에 은행을 골라 둔 세무사 기기도 매입매출로
+  assert.equal(startPathFor("bank", "tax_agent"), "/transactions");
+  assert.equal(startPathFor("transactions", "tax_agent"), "/transactions");
   assert.deepEqual(startPageOptions("tax_agent").map((p) => p.key), ["transactions"]);
-  assert.deepEqual(startPageOptions("tax_agent", true).map((p) => p.key), ["transactions", "bank"]);
   assert.equal(startPageOptions("viewer").length, 6);
 });
 
