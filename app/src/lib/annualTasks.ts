@@ -69,7 +69,7 @@ function byMonth(year: number, month: number): AnnualTask[] {
         {
           day: 31,
           short: "연말 점검",
-          title: "연말 점검: 미발행 세금계산서·프로젝트 귀속 연도 확인(프로젝트 목록)",
+          title: "연말 점검: 미발행 세금계산서 확인(프로젝트 목록)",
           href: "/projects",
         },
       ];

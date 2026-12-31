@@ -21,6 +21,7 @@ import { ProjectProfitReport } from "@/components/ProjectProfitReport";
 import { ProjectsCombinedReport } from "@/components/ProjectsCombinedReport";
 import { LinkButton } from "@/components/ui/Button";
 import {
+  OPEN_PROJECT_STATUSES,
   PROJECT_STATUS_OPTIONS,
   PROJECT_STATUS_AWAITING_PAYMENT,
   PROJECT_STATUS_PREPAID,
@@ -45,7 +46,6 @@ import {
   receivableOf,
   receivedSalesByProject,
 } from "@/lib/expectedReceivable";
-import { loadEarlierOpenProjects } from "@/lib/projectTxLoad";
 import { nowKst } from "@/lib/kstDate";
 import { listTotals, listUnits } from "@/lib/projectListTotals";
 
@@ -165,19 +165,24 @@ async function ProjectListSection({
   const today = nowKst();
   const currentYear = today.year;
   const selectedYear = year ? Number(year) : currentYear;
-  // 연말 점검은 그 해 10월부터(지난 해는 늘) — 계산서를 다 못 끊을 프로젝트를 귀속 연도 다음 해로 옮길 때.
+  // 연말 점검은 그 해 10월부터(지난 해는 늘) — 미발행 계산서 확인. 귀속 연도 옮기기는 선택(12/31부터 예상 이익·세금은 계산서 발행일
+  // 기준이라 못 끊은 몫은 옮기지 않아도 다음 해 예상으로 넘어감 — lib/projectProfit.ts).
   const showYearEndCheck = selectedYear < currentYear || (selectedYear === currentYear && today.month >= 10);
-  // 올해 목록이면 앞 해 프로젝트의 남은 수금을 따로 한 줄(12/2 사용자 결정 — 1월부터 이 목록 합계에서 빠지는 작년 수금, 대시보드 "이전 연도
-  // 수금"과 같은 계산). 못 불러오면 그 줄만 안 보임.
-  const earlierPromise =
-    selectedYear === currentYear
-      ? loadEarlierOpenProjects(supabase, selectedYear).catch((err) => {
-          console.error(err);
-          return null;
-        })
-      : Promise.resolve(null);
   // 상태 필터는 체크박스로 여러 개를 동시에 고를 수 있어서 콤마로 구분된 값으로 옴.
   const statusList = status ? status.split(",").filter(Boolean) : [];
+  // 끝나지 않은 앞 해 프로젝트(12/31 사용자 결정 "끝나지 않은 프로젝트는 지속적으로 나오게" + "수금 완료 전까지" — OPEN_PROJECT_STATUSES)는
+  // 올해(와 다음 해) 목록에 "○○년" 표시와 함께 계속 보임 — 상태·현장 필터는 그대로, 귀속 하위는 아래 묶음 처리로 같이. 하단 합계는 그 해
+  // 귀속만(대시보드 수금 예정액과 같게), 넘어온 프로젝트는 합계 아래 따로 한 줄(입금 대기·계산서 미발행 — 선지급 공사는 표에만, 금액에서
+  // 뺌 — 사용자 결정). 지난 해 목록은 그 해 기록 그대로(넘어온 줄 없음).
+  const carriedStatuses = OPEN_PROJECT_STATUSES.filter((s) => statusList.length === 0 || statusList.includes(s));
+  const carriedPromise =
+    selectedYear >= currentYear && carriedStatuses.length > 0
+      ? fetchAllData((from, to) => {
+          let q = supabase.from("projects").select("*, sites(name)").lt("year", selectedYear).in("status", carriedStatuses);
+          if (siteId) q = q.eq("site_id", siteId);
+          return q.order("created_at", { ascending: false }).order("id").range(from, to);
+        })
+      : Promise.resolve({ data: [] });
 
   let projectsQuery = supabase
     .from("projects")
@@ -187,8 +192,14 @@ async function ProjectListSection({
   if (siteId) projectsQuery = projectsQuery.eq("site_id", siteId);
   if (statusList.length > 0) projectsQuery = projectsQuery.in("status", statusList);
 
-  const [{ data: sites }, { data: allProjects }, { data: projects }, { data: allYears }, { data: pageMemo }] =
-    await Promise.all([
+  const [
+    { data: sites },
+    { data: allProjects },
+    { data: yearProjects },
+    { data: allYears },
+    { data: pageMemo },
+    { data: carriedProjects },
+  ] = await Promise.all([
       fetchAllData((from, to) =>
         supabase.from("sites").select("id, name, clients(name)").order("name").order("id").range(from, to)
       ),
@@ -202,7 +213,10 @@ async function ProjectListSection({
       projectsQuery,
       fetchAllData((from, to) => supabase.from("projects").select("year").order("id").range(from, to)),
       supabase.from("projects_page_memo").select("content").maybeSingle(),
+      carriedPromise,
     ]);
+  // 그 해 프로젝트(최근 등록이 위) 다음에 넘어온 앞 해 프로젝트(대개 더 일찍 등록 — 같은 등록 순서).
+  const projects = [...(yearProjects ?? []), ...(carriedProjects ?? [])];
 
   const siteOptions = (sites ?? []).map((s) => {
     const clientName = (one(s.clients) as { name: string } | undefined)?.name;
@@ -226,7 +240,7 @@ async function ProjectListSection({
 
   // 어미 프로젝트의 이익금·이익율·총 매입은 손익보고서처럼 귀속 하위 프로젝트까지 합산 —
   // 하위가 필터(상태·현장)에 안 걸려 목록에 없어도 합산되게 전체 프로젝트에서 찾는다.
-  const displayedIds = new Set((projects ?? []).map((p) => p.id));
+  const displayedIds = new Set(projects.map((p) => p.id));
   const projectById = new Map((allProjects ?? []).map((p) => [p.id, p]));
   // 목록에 보이는 맨 위 조상(묶음 어미) — 예전에 3단(어미 ← 하위 ← 하위의 하위)으로 저장된 자료도 맨 위 어미 묶음으로(표
   // EntityTable의 묶음과 같은 기준, 예전엔 맨 아래 줄이 목록에서 사라졌음). 서로를 가리키는 잘못된 자료는 묶지 않음.
@@ -330,6 +344,7 @@ async function ProjectListSection({
       width: "13%",
       tertiaryColorField: "contractMismatch",
       dotColorField: "mergeGroupColor",
+      badgeField: "yearBadge",
     },
     {
       name: "parent_project_id",
@@ -491,7 +506,7 @@ async function ProjectListSection({
     new Set([...(allYears ?? []).map((p) => p.year), currentYear, selectedYear])
   ).sort((a, b) => b - a);
 
-  const listProjects = [...(projects ?? []), ...(await hiddenChildrenPromise)];
+  const listProjects = [...projects, ...(await hiddenChildrenPromise)];
   const tableRows = listProjects.map((p) => {
     const agencyAmount = agencyByProject.get(p.id) ?? 0;
     // 수주액이 발주액-대행구매액과 다르면(입력 실수 가능성) 프로젝트명을 노란색으로 표시.
@@ -511,6 +526,8 @@ async function ProjectListSection({
     return {
       ...p,
       site_name: (one(p.sites) as { name: string } | undefined)?.name,
+      // 귀속 연도가 보는 해와 다르면 이름 앞에 "2026년"(넘어온 프로젝트·묶음 때문에 같이 보이는 다른 해 하위).
+      yearBadge: p.year !== selectedYear ? `${p.year}년` : "",
       profit: own.profit,
       profitRate,
       contractMismatch,
@@ -588,7 +605,13 @@ async function ProjectListSection({
   // 없는 하위의 매입까지 빠지게), 아니면 자기 것 — 통합 보고서와 같은 계산(lib/projectListTotals.ts, 필터 없으면 미수 금액
   // 합계 = 대시보드 수금 예정액).
   const footerRows = tableRows.filter((p) => p.year === selectedYear);
-  const otherYearChildCount = tableRows.length - footerRows.length;
+  // 넘어온 프로젝트 줄 = 묶음 맨 위(목록에 보이는 어미, 없으면 자기)가 앞 해 귀속인 앞 해 줄(넘어온 프로젝트와 그 앞 해 귀속 하위). 그 해
+  // 프로젝트 묶음에 같이 보이는 다른 해 하위는 예전처럼 "다른 해 하위"(합계에서 뺌). 넘어온 어미의 그 해 귀속 하위는 그 해 줄(합계에 들어감).
+  const yearOfRow = new Map(tableRows.map((p) => [p.id, p.year as number]));
+  const isCarriedRow = (p: { id: string; year: number }) =>
+    p.year < selectedYear && (yearOfRow.get(groupTopOf.get(p.id) ?? p.id) ?? p.year) < selectedYear;
+  const carriedRows = tableRows.filter(isCarriedRow);
+  const otherYearChildCount = tableRows.filter((p) => p.year !== selectedYear && !isCarriedRow(p)).length;
   const broughtInChildCount = footerRows.filter((p) => !p.inFilter).length;
   const footerTotals = listTotals(
     listUnits(footerRows, groupTopOf),
@@ -596,18 +619,16 @@ async function ProjectListSection({
     agencyByProject,
     receivedByProject
   );
-  // 이전 연도 수금(올해 목록일 때만) — 외상 정산 이력은 위 조회 것(올해 프로젝트가 없어 안 읽었으면 여기서).
-  const earlier = await earlierPromise;
-  const earlierReceivable =
-    earlier && earlier.projects.length > 0
-      ? earlierYearReceivables(
-          earlier.projects,
-          earlier.agencyByProject,
-          receivedSalesByProject(earlier.projectTx, projectIds.length ? creditPayments : await fetchAllCreditPayments(supabase)),
-          billedSalesByProject(earlier.projectTx)
-        )
+  // 넘어온 프로젝트 합계 한 줄 — 상태·현장 필터에 걸린 넘어온 프로젝트(와 귀속 하위)의 남은 수금, 대시보드 "이전 연도 수금"과 같은 계산
+  // (earlierYearReceivables — 진행중·공사 완료·완료 수금대기 단위만, 선지급 공사는 빠짐; 필터가 없으면 같은 숫자). 계산서 미발행 = 아직 매출로
+  // 안 잡힌 몫 = 올해 예상 매출에 들어가는 예정분(발행일 기준 — lib/projectProfit.ts의 expectedRemainders).
+  const carriedCount = carriedRows.filter((p) => p.inFilter).length;
+  const carriedPrepaidCount = carriedRows.filter((p) => p.inFilter && p.status === PROJECT_STATUS_PREPAID).length;
+  const carriedReceivable =
+    carriedRows.length > 0
+      ? earlierYearReceivables(carriedRows, agencyByProject, receivedByProject, billedSalesByProject(projectTxRows))
       : null;
-  const earlierSplit = earlierReceivable ? earlierSplitLabel(earlierReceivable) : "";
+  const carriedSplit = carriedReceivable ? earlierSplitLabel(carriedReceivable) : "";
   // 공사완료 예상 미수액 — 완료 수금대기(귀속 하위는 어미 상태)의 미수 금액(예전엔 받은 돈을 빼지 않은 수주예상액 합계였음).
   // 대시보드 "공사 완료 · 수금 대기"와 같은 계산.
   const awaitingReceivable = expectedReceivableByStatus(
@@ -632,22 +653,6 @@ async function ProjectListSection({
             </p>
             <p className="mt-1 tabular-nums text-xl font-bold text-red-600">{formatWon(awaitingReceivable.amount)}</p>
           </CollapsibleSection>
-        )}
-
-        {earlierReceivable && earlierReceivable.count > 0 && (
-          <p className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 print:hidden">
-            <span className="font-semibold">이전 연도 프로젝트 수금 예정</span>{" "}
-            {earlierReceivable.years.map((y, i) => (
-              <Fragment key={y.year}>
-                {i > 0 && " · "}
-                <Link href={`/projects?year=${y.year}`} className="whitespace-nowrap underline decoration-amber-400 underline-offset-2">
-                  {earlierYearLabel(y)}
-                </Link>
-              </Fragment>
-            ))}
-            {earlierSplit && ` (${earlierSplit})`}
-            <span className="text-amber-700"> — {selectedYear}년 목록 합계·대시보드 수금 예정액에는 미포함</span>
-          </p>
         )}
 
         <PageMemo
@@ -743,6 +748,35 @@ async function ProjectListSection({
               총 매입 <span className="tabular-nums font-semibold text-slate-900">{formatWon(footerTotals.purchase + footerTotals.agency)}</span>
             </span>
           </div>
+          {carriedCount > 0 && (
+            <p className="mt-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              <span className="font-semibold">넘어온 프로젝트 {carriedCount}건</span>
+              <span className="text-amber-800"> (앞 해 귀속 · 수금 완료 전 — 위 합계에는 미포함)</span>
+              {carriedReceivable && carriedReceivable.count > 0 ? (
+                <>
+                  {" — "}
+                  {carriedSplit}
+                  {carriedReceivable.unbilled > 0 && (
+                    <span className="text-amber-800"> (계산서 미발행 = {currentYear}년 예상 매출에 반영)</span>
+                  )}
+                  {" · "}
+                  {carriedReceivable.years.map((y, i) => (
+                    <Fragment key={y.year}>
+                      {i > 0 && " · "}
+                      <Link href={`/projects?year=${y.year}`} className="whitespace-nowrap underline decoration-amber-400 underline-offset-2">
+                        {earlierYearLabel(y)}
+                      </Link>
+                    </Fragment>
+                  ))}
+                </>
+              ) : (
+                " — 남은 수금 없음"
+              )}
+              {carriedPrepaidCount > 0 && (
+                <span className="text-amber-800"> · 선지급 공사 {carriedPrepaidCount}건은 표에만(금액 미포함)</span>
+              )}
+            </p>
+          )}
         </div>
       </div>
 

@@ -22,6 +22,9 @@ export const PROJECT_STATUS_PREPAID = "prepaid";
 export function isUnderConstruction(status: string | null | undefined) {
   return status === "ongoing" || status === PROJECT_STATUS_PREPAID;
 }
+// 끝나지 않은 프로젝트 = 수금 완료 전(진행중·선지급 공사·공사 완료·완료 수금대기 — 12/31 사용자 결정 "수금 완료 전까지"). 귀속 연도가 지나도
+// 올해(와 다음 해) 프로젝트 목록에 "○○년" 표시와 함께 계속 보임 — 수금 완료로 바꾸면 빠짐. 검토중·기타·타 프로젝트 귀속(어미를 따라감)은 아님.
+export const OPEN_PROJECT_STATUSES = ["ongoing", PROJECT_STATUS_PREPAID, "done", PROJECT_STATUS_AWAITING_PAYMENT] as const;
 // 타 프로젝트 귀속 — 자기 상태가 없어 어미 프로젝트의 상태를 물려받음(목록 상태색·이익 예상 계산).
 export const PROJECT_STATUS_MERGED = "merged";
 

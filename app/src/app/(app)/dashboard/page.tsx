@@ -176,15 +176,19 @@ export default async function DashboardPage({
 
   // 외상 정산 이력 — 장부 표시(정산 전 외상 숨김)·외상 잔액·수금 예정액(이미 받은 매출)이 같이 쓴다.
   const creditPaymentsPromise = fetchAllCreditPayments(supabase);
-  // 올해 화면의 "이전 연도 수금"·1~5월 "지난해 연말 점검"(12/2 사용자 결정) — 앞 해 프로젝트 중 받을 금액이 남았을 수 있는 것과 그
-  // 거래(lib/projectTxLoad.ts). 다른 해를 볼 땐 조회 안 함, 못 불러오면 그 두 줄만 안 보임(대시보드는 그대로 열림).
-  const earlierPromise =
+  // 올해 화면의 예상 이익(발행일 기준 — 앞 해에서 넘어온 끝나지 않은 프로젝트의 예정분)·"이전 연도 수금"·1~5월 "지난해 연말 점검"(12/2·
+  // 12/31 사용자 결정) — 앞 해 프로젝트 중 받을 금액·못 끊은 계산서가 남았을 수 있는 것과 그 거래(lib/projectTxLoad.ts). 다른 해를 볼 땐 조회
+  // 안 함, 못 불러오면 그 줄들만 안 보이고 예상 이익엔 "넘어온 프로젝트 미반영" 안내(대시보드는 그대로 열림).
+  const earlierPromise: Promise<{ data: Awaited<ReturnType<typeof loadEarlierOpenProjects>> | null; failed: boolean }> =
     selectedYear === currentYear
-      ? loadEarlierOpenProjects(supabase, selectedYear).catch((err) => {
-          console.error(err);
-          return null;
-        })
-      : Promise.resolve(null);
+      ? loadEarlierOpenProjects(supabase, selectedYear).then(
+          (data) => ({ data, failed: false }),
+          (err) => {
+            console.error(err);
+            return { data: null, failed: true };
+          }
+        )
+      : Promise.resolve({ data: null, failed: false });
   // 백업 상태 — 백업 기록은 관리자·직원만 읽을 수 있어서(조회 전용 계정은 빈 목록) 그 두 역할에만 보여 줌. 가장 최근 백업과
   // 가장 최근 자동 백업만(줄 수 칸은 095 SQL 실행 전이면 없어서 select("*")).
   const backupRecordsPromise = getCurrentRole().then(async (role) => {
@@ -316,14 +320,19 @@ export default async function DashboardPage({
   const categoryById = new Map(((categoryRows ?? []) as ExpenseCategory[]).map((c) => [c.id, c]));
   const categoryRel = (categoryId: string | null) => (categoryId ? categoryById.get(categoryId) ?? null : null);
 
-  // 이익 예상은 세금계산서 기준 — 외상 미정산도 포함한 그 해 거래 전부를 넘긴다. 이번 달부터 12월까지는 고정지출 달 평균을 매입으로.
+  // 이익 예상은 세금계산서 발행일 기준 — 외상 미정산도 포함한 그 해 거래 전부를 넘긴다. 아직 안 끊은 계산서(예정분)는 그 해 귀속 프로젝트 +
+  // 올해면 앞 해에서 넘어온 끝나지 않은 프로젝트. 이번 달부터 12월까지는 고정지출 달 평균을 매입으로.
   const fixedCostLoad = await fixedCostPromise;
+  const earlierLoad = await earlierPromise;
+  const earlier = earlierLoad.data;
   const o = await loadProfitOutlook(selectedYear, {
     yearProjects,
     yearTx: yearTxRaw.map((t) => ({ ...t, expense_categories: categoryRel(t.category_id) })),
     today: todayKey,
     fixedCostRows: fixedCostLoad.rows,
     fixedCostFailed: fixedCostLoad.failed,
+    carried: earlier,
+    carriedFailed: earlierLoad.failed,
   });
   // 기성금 등 이미 받은 매출 — 연도와 상관없이 그 해 프로젝트로 등록된 매출 전부(이익 예상이 받아 온 거래를 그대로 씀).
   const receivedByProject = receivedSalesByProject(o.projectTx, payments);
@@ -422,7 +431,7 @@ export default async function DashboardPage({
     { salesVat: 0, purchaseVat: 0, nonDeductibleVat: 0, net: 0 }
   );
 
-  // 내년 대표자 국민연금·건강보험 — 연간 합계 예상 이익금(상반기 미입력이면 프로젝트 기준) 기준.
+  // 내년 대표자 국민연금·건강보험 — 연간 합계 예상 이익금(상반기 미입력이면 계산서 발행일 기준 연간 예상) 기준.
   const firstYear = Math.min(
     firstTx?.[0]?.trans_date ? Number(firstTx[0].trans_date.slice(0, 4)) : currentYear,
     currentYear
@@ -456,7 +465,8 @@ export default async function DashboardPage({
   const ownerHealthPaidMonthly = ownerPaidMonthly((e) => Number(e.health_insurance) + Number(e.long_term_care_insurance));
   const ownerPensionPaidMonthly = ownerPaidMonthly((e) => Number(e.national_pension));
   // 1월 부가세 2기 확정 = 7~12월 부가세 − 10월 예정고지(1~6월 납부세액의 1/2, 50만원 미만이면 고지 없음)
-  // + 미발행 계산서 예상분(그 해 귀속 미발행 프로젝트의 남은 발주액 부가세, 12월까지 끊는다고 봄 — 사용자 결정)
+  // + 미발행 계산서 예상분(그 해 예정분 — 올해 귀속 미발행 + 앞 해에서 넘어온 끝나지 않은 프로젝트의 남은 발주액 부가세, 12월까지 끊는다고 봄,
+  //   지난 해는 없음 — 사용자 결정)
   // − 남은 달 고정지출 매입세액(예상 이익과 같은 지정 줄·같은 "모자란 만큼만" 규칙, lib/projectProfit.ts의 fixedCostProjection).
   // 실제 예정고지는 세무사가 매입장 외 공제까지 반영해 신고한 1기 세액 기준이라 이 장부 기준 추정과 다를 수 있음 —
   // 고지서 금액을 입력해 두면(093 SQL) 추정 대신 그 금액.
@@ -483,21 +493,23 @@ export default async function DashboardPage({
   years.sort((a, b) => b - a);
 
 
-  // 맨 위 핵심 숫자 — 상반기 확정 이익금을 넣었으면 연간 합계, 아니면 프로젝트 기준(몰리는 돈·보험료 추정과 같은 기준).
-  const headlineProfit = o.combinedProfit ?? (o.hasProjectsWithProfit ? o.profitEstimate : null);
-  const headlineTax = o.combinedTax ?? (o.hasProjectsWithProfit ? o.profitTax : null);
-  // 맨 위 숫자에 반영한 남은 달 고정지출(연간 합계면 하반기 예상 쪽, 아니면 프로젝트 기준 쪽). 칸 아래 설명은 한 줄로 짧게(11/4 사용자
+  // 맨 위 핵심 숫자 — 상반기 확정 이익금을 넣었으면 연간 합계, 아니면 계산서 발행일 기준 연간 예상(몰리는 돈·보험료 추정과 같은 기준,
+  // 12/31 사용자 결정 — 예전 "프로젝트 기준"은 손익 및 세액 상세에 참고로).
+  const headlineProfit = o.combinedProfit ?? (o.hasEstimate ? o.profitEstimate : null);
+  const headlineTax = o.combinedTax ?? (o.hasEstimate ? o.profitTax : null);
+  // 맨 위 숫자에 반영한 남은 달 고정지출(연간 합계면 하반기 예상 쪽, 아니면 발행일 기준 연간 쪽). 칸 아래 설명은 한 줄로 짧게(11/4 사용자
   // "정보가 너무 많은 것도 보기 힘들어요") — 자세한 기준은 손익 및 세액 상세의 산정 기준.
-  const headlineFixed = o.combinedProfit != null ? o.fixedCost.h2 : o.fixedCost.project;
+  const headlineFixed = o.combinedProfit != null ? o.fixedCost.h2 : o.fixedCost.annual;
   const headlineSub =
-    (o.combinedProfit != null ? "상반기 확정 + 하반기 추정" : headlineProfit != null ? "프로젝트 기준 추정" : "상반기 확정치 입력 필요") +
+    (o.combinedProfit != null ? "상반기 확정 + 하반기 추정" : headlineProfit != null ? "발행일 기준 추정" : "거래 없음") +
     (headlineProfit == null
       ? ""
       : o.fixedCostFailed
         ? " · 고정지출 미반영(불러오기 실패)"
         : headlineFixed.applied
           ? " · 12월까지 고정지출 반영"
-          : "");
+          : "") +
+    (headlineProfit != null && o.carriedFailed ? " · 넘어온 프로젝트 미반영(불러오기 실패)" : "");
 
   // 접힌 줄 요약 = 가장 최근에 등록한 거래
   const latestTx = recentTx[0];
@@ -534,7 +546,6 @@ export default async function DashboardPage({
   const yearEndRemaining = yearEndRows.reduce((s, g) => s + g.remaining, 0);
   // 이전 연도 수금 — 1월부터 기본 화면(올해)의 수금 예정액에서 빠지는 앞 해 프로젝트의 남은 수금(수금 예정액과 같은 계산, 숫자는 그대로
   // 두고 확인 사항에 따로). 지난해 연말 점검 — 1~5월(종합소득세 신고까지)에 지난해 세금계산서 미발행 묶음이 남아 있으면(연말 점검과 같은 계산).
-  const earlier = await earlierPromise;
   const earlierReceivable = earlier
     ? earlierYearReceivables(
         earlier.projects,
@@ -707,7 +718,9 @@ export default async function DashboardPage({
                 )}
                 {yearEndRows.length > 0 && (
                   <CheckItem href={`/projects?year=${selectedYear}`} label="연말 점검" tone="amber">
-                    {`세금계산서 미발행 ${yearEndRows.length}건 · 남은 발행 예정액 ${formatWon(yearEndRemaining)} — 연내 발행 또는 귀속 연도 변경 확인`}
+                    {`세금계산서 미발행 ${yearEndRows.length}건 · 남은 발행 예정액 ${formatWon(yearEndRemaining)} — ${
+                      selectedYear === currentYear ? "연내 발행 확인(못 끊은 몫은 다음 해 예상으로)" : "발행분 매출 등록 확인"
+                    }`}
                   </CheckItem>
                 )}
                 {earlierReceivable && earlierReceivable.count > 0 && (
@@ -717,7 +730,7 @@ export default async function DashboardPage({
                 )}
                 {lastYearEndRows.length > 0 && (
                   <CheckItem href={`/projects?year=${currentYear - 1}`} label={`${currentYear - 1}년 연말 점검`} tone="amber">
-                    {`세금계산서 미발행 ${lastYearEndRows.length}건 · 남은 발행 예정액 ${formatWon(lastYearEndRemaining)} — 발행분은 매출 등록, 미발행분은 귀속 연도 ${currentYear}년 변경 확인`}
+                    {`세금계산서 미발행 ${lastYearEndRows.length}건 · 남은 발행 예정액 ${formatWon(lastYearEndRemaining)} — ${currentYear - 1}년에 발행한 계산서는 매출 등록 확인(못 끊은 몫은 ${currentYear}년 예상에 반영)`}
                   </CheckItem>
                 )}
                 {stoppedFixed.length > 0 && (
@@ -769,8 +782,9 @@ export default async function DashboardPage({
           <p className="mb-2 text-[11px] text-slate-400">
             개인사업자 종합소득세 기준 · 지방소득세(10%) 포함 · 종합소득공제는 본인 기본공제만 반영(참고용 추정치)
           </p>
-          {/* 상반기 확정치를 넣으면 연간(확정+예상), 아니면 프로젝트 기준을 같은 자리에 — 맨 위 숫자와 같은 기준. 두 기준이 다를 때만
-              프로젝트 기준을 아래 한 줄로 비교(예전엔 칸 8개에 같은 숫자가 겹쳐 보였음). */}
+          {/* 상반기 확정치를 넣으면 연간(확정+예상), 아니면 계산서 발행일 기준 연간을 같은 자리에 — 맨 위 숫자와 같은 기준. 상반기 확정치를
+              넣었으면 발행일 기준 연간은 아래 한 줄로 비교. 프로젝트 기준(귀속 연도)은 참고로 따로 두 칸(12/31 사용자 요청 "프로젝트 기준으로도
+              볼 수 있게"). */}
           <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
             <Stat
               label="상반기 확정 이익 (세무사 결산 기준)"
@@ -781,7 +795,7 @@ export default async function DashboardPage({
             <Stat label="하반기 예상 이익 (7~12월)" sub={fixedCostNote(o.fixedCost.h2)}>
               <Money value={o.h2EstimatedProfit} />
             </Stat>
-            {o.combinedProfit != null || !o.hasProjectsWithProfit ? (
+            {o.combinedProfit != null || !o.hasEstimate ? (
               <>
                 <Stat label="연간 예상 이익 (확정+예상)">
                   {o.combinedProfit != null ? (
@@ -799,11 +813,21 @@ export default async function DashboardPage({
               </>
             ) : (
               <>
-                <Stat label="프로젝트 기준 예상 이익 (진행 중 포함)" sub={fixedCostNote(o.fixedCost.project)}>
+                <Stat label="연간 예상 이익 (발행일 기준)" sub={fixedCostNote(o.fixedCost.annual)}>
                   <Money value={o.profitEstimate} />
                 </Stat>
-                <Stat label="프로젝트 기준 예상 종합소득세" sub={`지방소득세 포함 · ${taxRateLabel(o.profitTax)}`}>
+                <Stat label="연간 예상 종합소득세 (발행일 기준)" sub={`지방소득세 포함 · ${taxRateLabel(o.profitTax)}`}>
                   <Money value={o.profitTax.totalTax} />
+                </Stat>
+              </>
+            )}
+            {o.hasProjectBasis && (
+              <>
+                <Stat label="프로젝트 기준 예상 이익 (참고)" sub={fixedCostNote(o.fixedCost.project) ?? `${selectedYear}년 귀속 프로젝트 기준`}>
+                  <Money value={o.projectBasis.profit} />
+                </Stat>
+                <Stat label="프로젝트 기준 예상 종합소득세 (참고)" sub={`지방소득세 포함 · ${taxRateLabel(o.projectBasis.tax)}`}>
+                  <Money value={o.projectBasis.tax.totalTax} />
                 </Stat>
               </>
             )}
@@ -832,20 +856,26 @@ export default async function DashboardPage({
               {hasOwnerIncome ? <Money value={ownerInsurance.healthMonthly} /> : "-"}
             </Stat>
           </div>
-          {o.combinedProfit != null && o.hasProjectsWithProfit && (
+          {o.combinedProfit != null && o.hasEstimate && (
             <p className="mt-1.5 text-[11px] text-slate-500">
-              {`참고: 프로젝트 기준 예상 이익 ${formatWon(o.profitEstimate)} · 예상 종합소득세 ${formatWon(o.profitTax.totalTax)}`}
-              {o.fixedCost.project.applied && ` (${fixedCostNote(o.fixedCost.project)})`}
+              {`참고: 계산서 발행일 기준 연간 예상 이익 ${formatWon(o.profitEstimate)} · 예상 종합소득세 ${formatWon(o.profitTax.totalTax)}`}
+              {o.fixedCost.annual.applied && ` (${fixedCostNote(o.fixedCost.annual)})`}
+            </p>
+          )}
+          {o.hasProjectBasis && (
+            <p className="mt-1.5 text-[11px] text-slate-500">
+              {`프로젝트 기준 예상 매출액 ${formatWon(o.projectBasis.revenue)} (맨 위 예상 매출액 ${formatWon(o.expectedRevenue)}은 발행일 기준) — 두 기준의 차이는 계산서를 발행한 해와 프로젝트 귀속 연도가 다른 금액`}
             </p>
           )}
           <Footnote>
             <DetailToggle label="산정 기준">
               {o.hasIncompleteProjects && <p className="font-semibold text-slate-600">진행 중인 프로젝트 있음 — 추가 매출·매입 발생 시 예상치 변동</p>}
               <p>
-                하반기 예상 이익 = 하반기 매출−매입 + 세금계산서 미발행분 예상 이익 − 인건비 − 남은 기간 고정지출 · 연간 예상 이익 =
-                상반기 확정 이익 + 하반기 예상 이익
-                {o.hasProjectsWithProfit &&
-                  " · 프로젝트 기준 예상 이익 = 프로젝트 총이익(발주액 − 대행구매액, 발행 세금계산서가 더 많거나 발주액이 없으면 실제 매출 · 매입은 전부 반영) + 프로젝트 미지정 매출 − 일반경비 − 직원급여·상여·4대보험 − 남은 기간 고정지출 (추가 지출 발생 시 즉시 반영)"}
+                연간 예상 이익(발행일 기준) = {selectedYear}년 장부(거래일이 그 해인 매출 − 매입 − 인건비) + 아직 안 끊은 계산서 예정분 − 남은
+                기간 고정지출 · 하반기 예상 이익 = 하반기 매출−매입 + 예정분 − 인건비 − 남은 기간 고정지출 · 연간 예상 이익(확정+예상) = 상반기
+                확정 이익 + 하반기 예상 이익
+                {o.hasProjectBasis &&
+                  ` · 프로젝트 기준 예상 이익(참고) = ${selectedYear}년 귀속 프로젝트 총이익(발주액 − 대행구매액, 발행 세금계산서가 더 많거나 발주액이 없으면 실제 매출 · 매입은 날짜와 무관하게 전부 반영) + 프로젝트 미지정 매출 − 일반경비 − 직원급여·상여·4대보험 − 남은 기간 고정지출`}
               </p>
               <p>
                 남은 기간 고정지출 = 이번 달부터 12월까지 지정 고정지출(보고서 → 거래처·카테고리 집계)의 달 평균을 매입으로 예상 —
@@ -857,12 +887,17 @@ export default async function DashboardPage({
                 )}
               </p>
               <p>
-                매출·매입은 세금계산서(거래일) 기준으로 외상 미정산분 포함 · 검토중 프로젝트의 발주액은 미반영 · 귀속 연도가 해당
-                연도인 프로젝트 기준 — 다음 해에 세금계산서를 발행할 프로젝트는 귀속 연도를 다음 해로 변경
+                매출·매입은 세금계산서 발행일(거래일) 기준으로 외상 미정산분 포함 — 프로젝트 귀속 연도와 무관하게 거래일이 속한 해에 반영 ·
+                예정분 = 프로젝트(어미 + 귀속 하위 묶음)마다 발주액 − 대행구매액 − 지금까지 발행한 계산서(0 아래로 내려가지 않음), 올해 예상에
+                한 번만(귀속 연도가 다음 해면 그 해, 지난 연도는 미반영) · 앞 해에서 넘어온 끝나지 않은 프로젝트(진행중·공사 완료·완료
+                수금대기)도 올해 예정분에 포함, 넘어온 선지급 공사는 제외 · 검토중 프로젝트의 발주액은 미반영 · 못 끊은 몫은 1월 1일부터
+                저절로 다음 해 예상(귀속 연도를 옮기지 않아도 됨)
+                {o.carriedFailed && (
+                  <span className="font-semibold text-amber-600"> · 앞 해에서 넘어온 프로젝트를 불러오지 못해 이번 계산에는 그 예정분 미반영</span>
+                )}
               </p>
               <p>
-                예상 매출액 = 예상 이익 산정에 쓴 매출(발주액 − 대행구매액, 발행 세금계산서가 더 많거나 발주액이 없으면 실제 매출,
-                검토중 제외) + 프로젝트 미지정 매출 · 공급가액 기준
+                예상 매출액 = {selectedYear}년 발행 매출(공급가액, 외상 미정산 포함) + 아직 안 끊은 계산서 예정분 · 공급가액 기준
               </p>
               <p>
                 예상 종합소득세 = 이익에서 본인 기본공제 150만원을 차감한 과세표준에 종합소득세율({INCOME_TAX_BRACKETS_SINCE}년
@@ -874,7 +909,7 @@ export default async function DashboardPage({
                 {formatWon(ledgerTax.taxBase)}, {taxRateLabel(ledgerTax)}, 예상 세액 약 {formatWon(ledgerTax.totalTax)}
               </p>
               <p>
-                {selectedYear + 1}년 국민연금·건강보험료 = {o.combinedProfit != null ? "연간" : "프로젝트 기준"} 예상 이익으로 추정한
+                {selectedYear + 1}년 국민연금·건강보험료 = {o.combinedProfit != null ? "연간(확정+예상)" : "발행일 기준 연간"} 예상 이익으로 추정한
                 대표자 본인 부담분(당해 이익은 이듬해 5월 종합소득세 신고 후 반영) · 국민연금{" "}
                 {Number((nextYearRates.pensionRate * 100).toFixed(1))}%(기준소득월액 상한{" "}
                 {formatWon(nextYearRates.pensionMonthlyCap)}) · 건강보험 {(nextYearRates.healthRate * 100).toFixed(2)}% +
@@ -949,9 +984,9 @@ export default async function DashboardPage({
                 </p>
                 {o.unbilledVat.vat > 0 && (
                   <p>
-                    미발행 계산서 예상분 = {selectedYear}년 귀속 진행중·공사 완료·완료 수금대기 프로젝트의 남은 발주액(발주액 −
-                    대행구매액 − 발행 매출, 공급가액 {formatWon(o.unbilledVat.supply)})의 10% · 12월까지 발행 가정 · 해당 프로젝트의 추가
-                    매입 세금계산서 부가가치세만큼 감소
+                    미발행 계산서 예상분 = {selectedYear}년 예정분(발주액 − 대행구매액 − 발행 매출, 공급가액 {formatWon(o.unbilledVat.supply)} —
+                    {selectedYear}년 귀속 진행중·선지급 공사·공사 완료·완료 수금대기 프로젝트 + 앞 해에서 넘어온 끝나지 않은 프로젝트)의 10% ·
+                    12월까지 발행 가정 · 지난 연도는 미반영 · 해당 프로젝트의 추가 매입 세금계산서 부가가치세만큼 감소
                   </p>
                 )}
                 <p>
@@ -1096,8 +1131,8 @@ export default async function DashboardPage({
               </p>
               {o.unbilledVat.vat > 0 && (
                 <p>
-                  세금계산서 미발행 프로젝트 {o.unbilledVat.count}건의 남은 발주액 부가가치세 예상 약 {formatWon(o.unbilledVat.vat)}은
-                  표에 미포함(12월까지 발행 시 제2기 납부세액에 추가)
+                  아직 안 끊은 계산서 예정분 {o.unbilledVat.count}건의 부가가치세 예상 약 {formatWon(o.unbilledVat.vat)}은 표에
+                  미포함 — 위 제2기(1월) 예상에는 더해 둠(7~12월에 발행하면 제2기, 1~6월에 발행하면 제1기(7월) 신고분)
                 </p>
               )}
               {o.fixedCost.h2.vatAdded > 0 && (

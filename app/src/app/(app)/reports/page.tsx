@@ -60,7 +60,15 @@ import { fetchAllRows, fetchAllCreditPayments, fetchAllData, fetchAllRowsIn } fr
 import { purchaseCostOf, salesSupplyOf, supplyOf, vatOf } from "@/lib/vatBasis";
 import type { WorkLog } from "@/lib/types";
 import { nowKst } from "@/lib/kstDate";
-import { effectiveStatus, fixedCostOutlook, projectBasedProfit, projectGroups } from "@/lib/projectProfit";
+import {
+  effectiveStatus,
+  fixedCostOutlook,
+  invoiceBasedProfit,
+  projectBasedProfit,
+  projectGroups,
+  remaindersWithCarried,
+} from "@/lib/projectProfit";
+import { loadEarlierOpenProjects } from "@/lib/projectTxLoad";
 import { compareProjectCodeDesc } from "@/lib/projectCode";
 import { receivableOf, receivedSalesByProject } from "@/lib/expectedReceivable";
 import { categoryReportHref } from "@/lib/reportLinks";
@@ -175,6 +183,18 @@ export default async function ReportsPage({
   const fixedExpensePromise = loadFixedExpense(supabase, todayDate);
   // 아래 큰 조회가 먼저 실패하면 이 조회는 기다려지지 않음 — 처리 안 된 거부로 남지 않게(기다리는 곳에서는 그대로 오류)
   fixedExpensePromise.catch(() => {});
+  // 예상 순이익율(발행일 기준)의 앞 해에서 넘어온 끝나지 않은 프로젝트 예정분 — 올해를 볼 때만(lib/projectTxLoad.ts, 대시보드와 같은 조회).
+  // 못 불러오면 그 예정분 없이 계산하고 칸 아래에 안내.
+  const carriedPromise =
+    selectedYear === currentYear
+      ? loadEarlierOpenProjects(supabase, selectedYear).then(
+          (data) => ({ data, failed: false }),
+          (err) => {
+            console.error(err);
+            return { data: null, failed: true };
+          }
+        )
+      : Promise.resolve({ data: null, failed: false });
   const rolePromise = getCurrentRole();
   // 발주서 발급(110 SQL) — 그 해 프로젝트의 발급 여부. 칸이 없으면(실행 전) 오류 → "발주서 발급 현황" 칸을 숨김.
   const poIssuedPromise = Promise.resolve(supabase.from("projects").select("id, po_issued").eq("year", selectedYear));
@@ -583,15 +603,24 @@ export default async function ReportsPage({
   const poRowsShown = filterPoRows(poAllRows, poFilter);
   const poSummaryAll = poSummary(poAllRows);
 
-  // 상단 박스의 "예상 순이익율" — 대시보드 "프로젝트 기준 예상 이익"과 같은 계산(lib/projectProfit.ts의
-  // projectBasedProfit: 연도 전체, site 필터와 무관, 세금계산서 기준이라 외상 미정산 포함, 검토중 발주액 제외,
-  // 발행 세금계산서가 더 많거나 발주액이 없으면 실제 매출, 프로젝트 없는 매출 포함) ÷ 발주액 합계(검토중 제외).
-  // 수주액(수기 입력)은 입력 확인용이라 계산에 안 씀. 이번 달부터 12월까지는 고정지출 달 평균을 매입으로(대시보드와 같게 —
-  // fixedCostOutlook, 지난 해는 반영 없음).
-  const yearFixedCost = fixedCostOutlook(selectedYear, todayDate, fixedExpense.costRows, projects ?? [], rawTx).project;
-  const yearEstimate = projectBasedProfit(projects ?? [], projectTxRaw, rawTx, agencyByProject, yearFixedCost.added);
-  const yearProfitEstimateRate =
-    yearEstimate.quoteTotal > 0 ? (yearEstimate.profit / yearEstimate.quoteTotal) * 100 : null;
+  // 상단 박스의 "예상 순이익율" — 대시보드 맨 위 "예상 세전이익"(상반기 확정치가 없을 때)과 같은 계산서 발행일 기준(12/31 사용자 결정,
+  // lib/projectProfit.ts의 invoiceBasedProfit: 그 해 장부(거래일 기준·외상 미정산 포함·프로젝트 없는 거래 포함) + 아직 안 끊은 계산서 예정분 −
+  // 남은 달 고정지출, site 필터와 무관) ÷ 예상 매출(그 해 발행 매출 + 예정분). 아래 줄은 프로젝트 기준(참고, 12/31 사용자 요청 "프로젝트 기준으로도
+  // 볼 수 있게" — projectBasedProfit ÷ 발주액 합계(검토중 제외), 예전 이 칸의 계산). 수주액(수기 입력)은 입력 확인용이라 계산에 안 씀. 이번 달부터
+  // 12월까지는 고정지출 달 평균을 매입으로(대시보드와 같게 — fixedCostOutlook, 지난 해는 반영 없음).
+  const yearFixedCost = fixedCostOutlook(selectedYear, todayDate, fixedExpense.costRows, projects ?? [], rawTx);
+  const carriedLoad = await carriedPromise;
+  const yearRemainders = remaindersWithCarried(
+    selectedYear,
+    currentYear,
+    { projects: projects ?? [], projectTx: projectTxRaw, agencyByProject },
+    carriedLoad.data
+  );
+  const yearEstimate = invoiceBasedProfit(selectedYear, rawTx, yearRemainders, yearFixedCost.annual.added);
+  const yearProfitEstimateRate = yearEstimate.revenue > 0 ? (yearEstimate.profit / yearEstimate.revenue) * 100 : null;
+  const projectEstimate = projectBasedProfit(projects ?? [], projectTxRaw, rawTx, agencyByProject, yearFixedCost.project.added);
+  const projectEstimateRate =
+    projectEstimate.quoteTotal > 0 ? (projectEstimate.profit / projectEstimate.quoteTotal) * 100 : null;
 
   // 현장별 손익 (프로젝트 없는 일반경비는 별도 묶음)
   const siteMap = new Map<string, { name: string; sales: number; purchase: number }>();
@@ -1179,9 +1208,18 @@ export default async function ReportsPage({
                 {yearProfitEstimateRate === null ? "-" : `${yearProfitEstimateRate.toFixed(2)}%`}
               </p>
               <p className="mt-1 text-[11px] leading-tight text-slate-400">
-                {selectedYear}년 이익 예상 ÷ 발주액 합계(검토중 제외) — site 필터와 무관한 연간 전체 기준
-                {yearFixedCost.applied && " · 12월까지 고정지출 반영"}
+                {selectedYear}년 예상 이익 ÷ 예상 매출(공급가액) — 계산서 발행일 기준(아직 안 끊은 계산서 예정분 포함), site 필터와 무관한
+                연간 전체
+                {yearFixedCost.annual.applied && " · 12월까지 고정지출 반영"}
+                {carriedLoad.failed && " · 앞 해에서 넘어온 프로젝트 미반영(불러오기 실패)"}
               </p>
+              {projectEstimateRate !== null && (
+                <p className="mt-1 text-[11px] leading-tight text-slate-500">
+                  프로젝트 기준(참고){" "}
+                  <span className="whitespace-nowrap font-semibold tabular-nums text-slate-700">{projectEstimateRate.toFixed(2)}%</span> —{" "}
+                  {selectedYear}년 귀속 프로젝트 이익 예상 ÷ 발주액 합계(검토중 제외)
+                </p>
+              )}
             </div>
           </div>
         </div>

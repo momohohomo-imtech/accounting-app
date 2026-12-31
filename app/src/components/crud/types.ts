@@ -59,6 +59,11 @@ export type FieldConfig = {
   strongRowBackgroundByValue?: Record<string, RowBgColor>;
   /** Render a small colored dot after this cell's text, colored by the row's value at this field name (a RowBgColor). Table view only. */
   dotColorField?: string;
+  /**
+   * Render the row's value at this field name (a short string, e.g. "2026년") as a small badge before this cell's text — empty = no badge.
+   * Table view only (프로젝트 목록의 다른 귀속 연도 표시, 12/31).
+   */
+  badgeField?: string;
   /** Show a checkbox (above the table) letting the user show/hide this column — state is remembered per table. */
   toggleable?: boolean;
   /** Initial shown/hidden state for a `toggleable` column before the user changes it. Defaults to true. */

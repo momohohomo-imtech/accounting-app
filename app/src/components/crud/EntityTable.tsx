@@ -106,6 +106,12 @@ function dotColorClass(row: Row, f: FieldConfig): string | undefined {
   return color ? DOT_COLOR_CLASS[color] : undefined;
 }
 
+function badgeText(row: Row, f: FieldConfig): string {
+  if (!f.badgeField) return "";
+  const v = row[f.badgeField];
+  return typeof v === "string" ? v : "";
+}
+
 function tableStorageKey(fields: FieldConfig[]) {
   return `entityTableColWidths:${fields.map((f) => f.name).join(",")}`;
 }
@@ -528,6 +534,11 @@ export function EntityTable({
                 (() => {
                   const value = (
                     <>
+                      {badgeText(row, f) && (
+                        <span className="mr-1.5 inline-block rounded border border-slate-300 bg-white px-1 align-middle text-[10px] font-semibold leading-4 text-slate-600 print:border-slate-400">
+                          {badgeText(row, f)}
+                        </span>
+                      )}
                       {cellColorClass(row, f) ? (
                         <span className={cellColorClass(row, f)}>{displayValue(row, f)}</span>
                       ) : (

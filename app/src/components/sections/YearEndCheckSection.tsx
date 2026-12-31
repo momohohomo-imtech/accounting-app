@@ -7,7 +7,8 @@ import { CollapsibleSection } from "@/components/CollapsibleSection";
 import { YearEndCheckTable, type YearEndRow } from "@/components/YearEndCheckTable";
 
 // 연말 점검(사용자 요청) — 그 해 귀속 프로젝트 중 세금계산서를 아직 다 발행하지 않은 묶음(어미 + 귀속 하위, 자기 상태가 있는
-// 하위는 따로)과 남은 발행 예정액. 12월 31일까지 다 못 끊을 프로젝트는 여기서 골라 귀속 연도를 다음 해로 옮김. 계산은
+// 하위는 따로)과 남은 발행 예정액. 귀속 연도를 다음 해로 옮기기는 선택(12/31부터 예상 이익·세금은 발행일 기준 — 못 끊은 몫은
+// 1월 1일부터 저절로 다음 해 예상, 옮기면 12월 예상에서도 바로 빠짐). 계산은
 // lib/projectProfit.ts의 unbilledRemainingByGroup(1월 부가세 미발행 예상분과 같은 기준, 조회도 대시보드와 같은
 // loadProjectTxAndAgency). 남은 것이 없으면 아무것도 안 보임.
 export async function YearEndCheckSection({ year }: { year: number }) {
