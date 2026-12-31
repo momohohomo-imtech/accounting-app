@@ -103,8 +103,8 @@ export async function updateProjectRecord(formData: FormData) {
 }
 
 // 연말 점검 — 12월 31일까지 세금계산서를 다 못 끊는 프로젝트(귀속 하위 포함)의 귀속 연도를 다음 해로(사용자 운영 방식:
-// 계산서를 끊는 해가 그 프로젝트의 매출·이익 해). 금액은 그대로. 지금 fromYear인 프로젝트만 옮김 — 두 번 눌러도 두 해
-// 뒤로 가지 않게.
+// 계산서를 끊는 해가 그 프로젝트의 매출·이익 해). 12/31부터 예상 이익은 발행일 기준이라 옮기기는 선택(12월 예상에서 바로 빼거나
+// 프로젝트를 다음 해 것으로 관리할 때). 금액은 그대로. 지금 fromYear인 프로젝트만 옮김 — 두 번 눌러도 두 해 뒤로 가지 않게.
 export async function moveProjectsToNextYear(ids: string[], fromYear: number) {
   try {
     if (ids.length === 0) return { error: "옮길 프로젝트를 선택해주세요." };

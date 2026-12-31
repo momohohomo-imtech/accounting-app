@@ -3,8 +3,8 @@ import { createClient } from "@/lib/supabase/server";
 import { fetchAllData, fetchAllRows, fetchAllRowsIn } from "@/lib/supabaseFetchAll";
 import { nowKst, nowKstParts } from "@/lib/kstDate";
 import { getCurrentRole } from "@/lib/currentRole";
-import { loadAgencyTotals, loadProjectTxAndAgency } from "@/lib/projectTxLoad";
-import { projectBasedProfit, type OutlookProject } from "@/lib/projectProfit";
+import { loadAgencyTotals, loadEarlierOpenProjects, loadProjectTxAndAgency } from "@/lib/projectTxLoad";
+import { invoiceBasedProfit, projectBasedProfit, remaindersWithCarried, type OutlookProject } from "@/lib/projectProfit";
 import { formatWon } from "@/lib/format";
 import { YearFilter } from "@/components/YearFilter";
 import { CollapsibleSection } from "@/components/CollapsibleSection";
@@ -45,9 +45,11 @@ import {
 // 읽기만(저장·수정 없음). 표마다 엑셀, 위에 전체 엑셀(장마다 표 하나)·인쇄(접힌 칸도 다 나옴).
 // 매출처별·매입처별 정리의 이름을 누르면 ?customer=·?vendor=로 상세 팝업(열려 있으면 인쇄는 팝업만).
 // 12/4 사용자 요청: 칸(창)은 모두 접힌 채로 시작(제목 줄에 요약), 맨 위에 올해 예상 매출·매입(올해를 볼 때만, 설명은 칸 아래 "산정 기준" 안) —
-// 매출은 프로젝트 기준(대시보드 "예상 매출액"과 같은 lib/projectProfit.ts의 projectBasedProfit), 매입은 지난 달 장부 + 이번 달부터 지난 10개월
-// 달 평균(lib/taxReview.ts의 purchaseForecast). 세무사 계정은 대행구매 표를 못 읽어서(109 SQL) 114 SQL 함수로 프로젝트별 대행구매 합계만 받아
-// 같은 계산(12/4 사용자 요청 "예상 매출도 확인할 수 있게") — 114 실행 전엔 세무사 계정은 예상 매입만.
+// 매출은 계산서 발행일 기준(12/31 사용자 결정 — 대시보드 "예상 매출액"과 같은 lib/projectProfit.ts의 invoiceBasedProfit: 올해 발행 매출 + 아직 안
+// 끊은 계산서 예정분, 앞 해에서 넘어온 끝나지 않은 프로젝트 포함), 그 아래 작은 글씨로 프로젝트 기준(참고, projectBasedProfit — 12/31 사용자 요청
+// "프로젝트 기준으로도 볼 수 있게"), 매입은 지난 달 장부 + 이번 달부터 지난 10개월 달 평균(lib/taxReview.ts의 purchaseForecast). 세무사 계정은
+// 대행구매 표를 못 읽어서(109 SQL) 114 SQL 함수로 프로젝트별 대행구매 합계만 받아 같은 계산(12/4 사용자 요청 "예상 매출도 확인할 수 있게") — 114
+// 실행 전엔 세무사 계정은 예상 매입만.
 
 const TX_SELECT =
   "id, type, trans_date, client_id, client_name_raw, category_id, project_id, payment_method_id, payment_type, tax_invoice_issued, payment_group_id, item_name, created_at, sales_amount, sales_vat, purchase_amount, purchase_vat";
@@ -161,25 +163,32 @@ export default async function TaxReviewPage({
               .range(from, to)
         )
       : Promise.resolve([] as CreditPaymentLite[]),
-    // 예상 매출용 — 그 해 귀속 프로젝트에 붙은 거래(기간 무관)·대행구매(대시보드 이익 예상과 같은 조회). 세무사 계정은 대행구매 표를 못 읽어서
-    // 합계만 114 함수로(없으면 null — 예상 매출을 숨김, 대행구매 없이 계산하면 실제보다 크게 나옴)
+    // 예상 매출용 — 그 해 귀속 프로젝트에 붙은 거래(기간 무관)·대행구매 + 앞 해에서 넘어온 끝나지 않은 프로젝트(대시보드 이익 예상과 같은 조회).
+    // 세무사 계정은 대행구매 표를 못 읽어서 합계만 114 함수로(없으면 null — 예상 매출을 숨김, 대행구매 없이 계산하면 실제보다 크게 나옴). 넘어온
+    // 프로젝트를 못 불러와도 숨김(그 예정분이 빠진 숫자를 보이지 않게).
     forecastOn
-      ? taxAgent
-        ? Promise.all([
-            loadProjectTxAndAgency(
-              supabase,
-              yearProjects.map((p) => p.id),
-              { agency: false }
-            ),
-            loadAgencyTotals(
-              supabase,
-              yearProjects.map((p) => p.id)
-            ),
-          ]).then(([{ projectTx }, agencyByProject]) => (agencyByProject ? { projectTx, agencyByProject } : null))
-        : loadProjectTxAndAgency(
-            supabase,
-            yearProjects.map((p) => p.id)
-          )
+      ? Promise.all([
+          taxAgent
+            ? Promise.all([
+                loadProjectTxAndAgency(
+                  supabase,
+                  yearProjects.map((p) => p.id),
+                  { agency: false }
+                ),
+                loadAgencyTotals(
+                  supabase,
+                  yearProjects.map((p) => p.id)
+                ),
+              ]).then(([{ projectTx }, agencyByProject]) => (agencyByProject ? { projectTx, agencyByProject } : null))
+            : loadProjectTxAndAgency(
+                supabase,
+                yearProjects.map((p) => p.id)
+              ),
+          loadEarlierOpenProjects(supabase, year, { agencyTotals: taxAgent }).catch((err) => {
+            console.error(err);
+            return null;
+          }),
+        ]).then(([own, carried]) => (own && carried ? { ...own, carried } : null))
       : Promise.resolve(null),
   ]);
 
@@ -209,14 +218,24 @@ export default async function TaxReviewPage({
   const months = monthlyRows(rows, categories);
   const credit = creditBalanceRows(creditTxs, payments, asOf, clients);
   const forecast = forecastOn ? purchaseForecast([...forecastPrev, ...rows], categories, today, firstTx?.[0]?.trans_date ?? null) : null;
-  // 예상 매출 = 대시보드 "예상 매출액"(projectBasedProfit의 revenue — 귀속 프로젝트 발주액 − 대행구매, 실제 발행이 더 크면 그 금액, 발주액
-  // 없으면 실제 매출 + 프로젝트 없는 그 해 매출). 그 해 거래는 이 화면이 읽은 것에 카테고리를 붙여 그대로.
-  const expectedSales = (() => {
+  // 예상 매출 = 대시보드 "예상 매출액"(invoiceBasedProfit의 revenue — 올해 발행 매출 + 아직 안 끊은 계산서 예정분(올해 귀속 + 앞 해에서 넘어온
+  // 끝나지 않은 프로젝트)), projectSales = 프로젝트 기준(참고 — projectBasedProfit의 revenue: 귀속 프로젝트 발주액 − 대행구매, 실제 발행이 더 크면
+  // 그 금액, 발주액 없으면 실제 매출 + 프로젝트 없는 그 해 매출). 그 해 거래는 이 화면이 읽은 것에 카테고리를 붙여 그대로.
+  const salesEstimate = (() => {
     if (!salesInputs) return null;
     const catById = new Map(categories.map((c) => [c.id, c]));
     const yearTx = rows.map((t) => ({ ...t, project_id: t.project_id ?? null, expense_categories: t.category_id ? catById.get(t.category_id) ?? null : null }));
-    return projectBasedProfit(yearProjects, salesInputs.projectTx, yearTx, salesInputs.agencyByProject).revenue;
+    const remainders = remaindersWithCarried(
+      year,
+      currentYear,
+      { projects: yearProjects, projectTx: salesInputs.projectTx, agencyByProject: salesInputs.agencyByProject },
+      salesInputs.carried
+    );
+    const project = projectBasedProfit(yearProjects, salesInputs.projectTx, yearTx, salesInputs.agencyByProject);
+    // 참고 줄은 그 해 귀속 프로젝트(발주액 있는)가 있을 때만(대시보드와 같게 — 없으면 "0원"만 보여 헷갈림)
+    return { invoice: invoiceBasedProfit(year, yearTx, remainders).revenue, project: project.quoteTotal > 0 ? project.revenue : null };
   })();
+  const expectedSales = salesEstimate?.invoice ?? null;
   const receivable = credit.filter((c) => c.side === "외상매출금");
   const payable = credit.filter((c) => c.side === "외상매입금");
   const sumOf = <T,>(list: T[], f: (x: T) => number) => list.reduce((s, x) => s + f(x), 0);
@@ -431,10 +450,17 @@ export default async function TaxReviewPage({
     const notes = (
       <ul className="list-disc space-y-0.5 pl-4 text-xs leading-relaxed text-slate-600">
         {expectedSales !== null && (
+          <>
           <li>
-            예상 매출: 올해 귀속 프로젝트(검토중 제외)의 발주액 − 대행구매액(실제로 발행한 매출이 더 크면 그 금액, 발주액이 없으면 발행한 매출) +
-            프로젝트 없이 등록한 올해 매출 — 대시보드 &quot;예상 매출액&quot;과 같은 계산.
+            예상 매출(계산서 발행일 기준): 올해 발행한 매출(거래일 기준, 외상 미정산 포함) + 아직 발행하지 않은 계산서 예정분(프로젝트마다 발주액 −
+            대행구매액 − 지금까지 발행한 매출, 0 아래로 내려가지 않음 — 올해 귀속 프로젝트(검토중 제외)와 앞 해에서 넘어온 끝나지 않은 프로젝트,
+            넘어온 선지급 공사는 제외) — 대시보드 &quot;예상 매출액&quot;과 같은 계산.
           </li>
+          <li>
+            프로젝트 기준(참고): 올해 귀속 프로젝트(검토중 제외)의 발주액 − 대행구매액(실제로 발행한 매출이 더 크면 그 금액, 발주액이 없으면 발행한
+            매출, 발행 연도와 무관) + 프로젝트 없이 등록한 올해 매출.
+          </li>
+          </>
         )}
         <li>
           예상 매입: {month > 1 && <>지난 달({range(1, month - 1)})은 장부 그대로(아래 &quot;월별 매출·매입&quot;의 매입 공급가액과 같은 금액), </>}
@@ -466,7 +492,12 @@ export default async function TaxReviewPage({
             <div className="rounded-lg bg-slate-50 px-3 py-2">
               <dt className="text-xs font-medium text-red-600">예상 매출</dt>
               {big(expectedSales, "(변동 폭은 있을 수 있음)")}
-              <dd className="text-xs text-slate-500">프로젝트 기준 — 대시보드 예상 매출액과 같음</dd>
+              <dd className="text-xs text-slate-500">계산서 발행일 기준 — 대시보드 예상 매출액과 같음</dd>
+              {salesEstimate?.project != null && (
+                <dd className="text-xs text-slate-500">
+                  프로젝트 기준(참고) <span className="whitespace-nowrap tabular-nums">{formatWon(salesEstimate.project)}</span>
+                </dd>
+              )}
             </div>
           )}
           <div className="rounded-lg bg-slate-50 px-3 py-2">

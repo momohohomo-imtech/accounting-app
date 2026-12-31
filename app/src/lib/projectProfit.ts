@@ -23,25 +23,18 @@ export function groupProjectProfit(
   return { quote, purchase, agency, profit, rate };
 }
 
-// 세금계산서를 아직 다 안 끊은 프로젝트의 하반기 예상 이익. 하반기 매출 = 발주액 − 대행구매 − 하반기 전에 이미 끊은 매출
-// (상반기분은 상반기 확정 이익금(세무사 결산)에, 작년까지 끊은 것은 그 해 이익에 들어가 있어 두 번 잡히지 않게), 단 하반기에
-// 실제로 끊은 매출이 더 크면 그 금액 — 추가공사분을 발주액에 안 고치고 계산서를 더 끊은 경우(예전엔 발주액에서 멈춰 이익이 적게
-// 잡혔고, 하반기 전에 이미 발주액보다 더 끊었으면 음수가 돼서 하반기 예상이 더 깎였음). 매입은 하반기분만(상반기분은 상반기
-// 결산에서 처리됨). 금액은 모두 부가세 제외.
-export function unbilledH2Profit(quote: number, billedBefore: number, h2Purchase: number, agency: number, h2Billed = 0) {
-  return Math.max(quote - agency - billedBefore, h2Billed) - h2Purchase;
-}
-
 // 묶음 매출(공급가) — 발주액(검토중 제외) − 대행구매액, 실제로 끊은 매출이 더 크면 그 금액(발주액보다 계산서를 더 끊은 경우),
 // 발주액이 없으면(빈칸·0원·검토중) 실제로 끊은 매출. 대행구매는 발주처가 직접 사는 몫이라 우리 매출·매입이 아님 — 발주액에서만
-// 빼고(실제 매출에는 처음부터 없음) 비용으로 또 빼지 않음.
+// 빼고(실제 매출에는 처음부터 없음) 비용으로 또 빼지 않음. 프로젝트 기준 예상(projectBasedProfit)이 씀.
 export function groupRevenue(quote: number, agency: number, actualSales: number) {
   return quote > 0 ? Math.max(quote - agency, actualSales) : actualSales;
 }
 
-// ── 대시보드 "프로젝트 기준 예상 이익"·"연간 예상 이익(확정+예상)", 보고서 "예상 순이익율" 공통 계산 ──
-// 거래는 세금계산서(거래일) 기준 — 외상 미정산도 포함한다. 종합소득세는 계산서 기준이라, 받은 계산서인데 아직 안 갚은
-// 매입은 비용, 끊었는데 아직 못 받은 매출은 매출(부가세 분기표와 같은 기준). 예전엔 정산 전 외상이 빠져 이익이 틀어졌음.
+// ── 대시보드 "예상 세전이익"·"연간 예상 이익(확정+예상)"·1월 부가세 미발행 예상분, 보고서 "예상 순이익율", 세무사 열람 "예상 매출" 공통 계산 ──
+// 세금계산서 발행일 기준(12/31 사용자 결정 "세금은 세금계산서 발행일 기준") — 끊은 매출 계산서·받은 매입 계산서는 날짜대로 그 해(프로젝트
+// 귀속 연도와 무관), 아직 안 끊은 몫(예정분)만 한 해에 따로(expectedRemainders). 외상 미정산도 포함한다 — 종합소득세는 계산서 기준이라, 받은
+// 계산서인데 아직 안 갚은 매입은 비용, 끊었는데 아직 못 받은 매출은 매출(부가세 분기표와 같은 기준). 예전엔 프로젝트 귀속 연도 기준이라 연말까지
+// 다 못 끊은 프로젝트는 귀속 연도를 다음 해로 옮겨야 했고, 해가 바뀌어도 지난 해 예상에 못 끊은 몫이 남았음.
 
 type OutlookCategory = { name: string; vat_exempt?: boolean | null; vat_non_deductible?: boolean | null };
 export type OutlookProject = {
@@ -137,18 +130,17 @@ export function activeGroups<P extends OutlookProject>(projects: P[], statuses: 
 }
 
 // 세금계산서를 아직 다 안 끊었을 수 있는 "미발행" 묶음 — 진행중·선지급 공사·공사 완료·완료 수금대기(귀속 하위는 어미 상태)이고 발주액
-// 합계가 있는(0원·검토중 제외) 것. 하반기 예상 이익과 1월 부가세 미발행 예상분이 같은 대상을 쓴다. 선지급 공사는 수금 예정액
-// (RECEIVABLE_STATUSES)에는 안 넣지만 계산서는 다 안 끊었을 수 있어 여기엔 넣음(12/31 사용자 결정).
+// 합계가 있는(0원·검토중 제외) 것. 예정분(expectedRemainders — 연간·하반기 예상 이익과 1월 부가세 미발행 예상분)과 연말 점검이 같은 대상을
+// 쓴다. 선지급 공사는 수금 예정액(RECEIVABLE_STATUSES)에는 안 넣지만 계산서는 다 안 끊었을 수 있어 여기엔 넣음(12/31 사용자 결정 — 단 앞
+// 해에서 넘어온 선지급 공사는 예정분에서 뺌).
 export const UNBILLED_STATUSES = ["ongoing", PROJECT_STATUS_PREPAID, "done", PROJECT_STATUS_AWAITING_PAYMENT];
-function unbilledGroups(projects: OutlookProject[]) {
-  return activeGroups(projects, UNBILLED_STATUSES).filter((g) => g.quote > 0);
-}
 
-// 프로젝트 기준 예상 이익 = Σ 프로젝트(어미 + 귀속 하위 묶음) 이익 + 프로젝트 없는 매출 − 프로젝트 없는 일반경비 −
-// 직원급여/상여/4대보험. 묶음 이익 = 묶음 매출(groupRevenue) − 매입(공급가) — 매입은 발주액과 상관없이 실제로 나간 돈이라
-// 빠짐없이 뺀다. 프로젝트 없이 등록한 매출도 그 해 매출로 더함(예전엔 매입만 일반경비로 빠지고 매출은 빠져 이익이 적게 잡혔음).
-// revenue = 그 매출 합계(대시보드 "예상 매출액"). projectTx = 이 프로젝트들에 붙은 거래 전부(기간 무관), yearTx = 그 해 거래 전부.
-// fixedCost = 남은 달 고정지출 중 장부에 아직 없는 만큼(fixedCostOutlook의 project.added) — 이익에서 뺌.
+// 프로젝트 기준 예상 이익(참고 보기 — 12/31 사용자 요청 "프로젝트 기준으로도 볼 수 있게", 맨 위 숫자는 발행일 기준) = Σ 그 해 귀속 프로젝트
+// (어미 + 귀속 하위 묶음) 이익 + 프로젝트 없는 매출 − 프로젝트 없는 일반경비 − 직원급여/상여/4대보험. 묶음 이익 = 묶음 매출(groupRevenue — 계산서
+// 날짜 무관) − 매입(공급가, 날짜 무관) — 매입은 발주액과 상관없이 실제로 나간 돈이라 빠짐없이 뺀다. 프로젝트 없이 등록한 매출도 그 해 매출로
+// 더함. revenue = 그 매출 합계. projectTx = 이 프로젝트들에 붙은 거래 전부(기간 무관), yearTx = 그 해 거래 전부. fixedCost = 남은 달 고정지출
+// 중 장부에 아직 없는 만큼(fixedCostOutlook의 project.added) — 이익에서 뺌. 다음 해에 계산서를 끊을 프로젝트는 귀속 연도를 다음 해로 바꿔야 이
+// 기준이 맞음(발행일 기준은 옮기지 않아도 됨).
 export function projectBasedProfit(
   projects: OutlookProject[],
   projectTx: OutlookTx[],
@@ -192,77 +184,57 @@ export function projectBasedProfit(
   };
 }
 
-// 연간 예상 이익(상반기 확정 + 하반기 예상)의 하반기 부분.
-// - 하반기 매출−매입: 7~12월 거래(세금계산서 기준), 단 아래 "미발행" 묶음의 거래와 인건비 카테고리는 뺌.
-// - 미발행 예상 이익: 진행중·공사 완료·완료 수금대기이고 발주액이 있는(0원·검토중 제외) 그 해 귀속 프로젝트 묶음(어미 + 귀속
-//   하위)은 남은 발주액을 그 해 매출로 봄(unbilledH2Profit — 발주액 − 대행구매 − 하반기 전에 이미 끊은 매출, 하반기에 실제로 끊은
-//   매출이 더 크면 그 금액, − 7~12월 매입). 다음 해에 계산서를 끊을 프로젝트는 사용자가 귀속 연도를 다음 해로 바꿈(사용자 운영
-//   방식). 매출·매입은 그 해 12월 31일까지만 — 다음 해 것은 다음 해.
-// - 하반기 인건비: 7~12월 직원급여/상여/4대보험 — 프로젝트를 지정한 것도 포함(미발행 묶음에 붙은 건 위에서 이미 뺌).
+/** 예상에 넣는 예정분 한 단위 — 남은 금액(remaining)과 이름(label), 앞 해에서 넘어온 단위인지(carried) */
+export type RemainderUnit = { label: string; quote: number; agency: number; billed: number; remaining: number; carried?: boolean };
+
+/**
+ * 계산서 발행일 기준 연간 예상 이익(대시보드 맨 위 "예상 세전이익"(상반기 확정치가 없을 때)·보고서 "예상 순이익율"·세무사 열람 "예상 매출") =
+ * 그 해 장부(매출 공급가액 − 매입 비용 — 날짜가 그 해인 거래 전부, 외상 미정산·프로젝트 없는 거래 포함, 직원급여/상여/4대보험은 따로 보여 줌)
+ * + 아직 안 끊은 계산서 예정분(expectedRemainders) − 남은 달 고정지출 중 장부에 아직 없는 만큼(fixedCostOutlook의 annual.added).
+ * 매입은 장부에 이미 있어서 예정분에서 다시 빼지 않음(한 번만 차감). revenue = 그 해 매출 + 예정분(대시보드 "예상 매출액").
+ */
+export function invoiceBasedProfit(year: number, yearTx: OutlookTx[], remainders: Pick<RemainderUnit, "remaining">[], fixedCost = 0) {
+  const inYear = yearTx.filter((t) => t.trans_date >= `${year}-01-01` && t.trans_date <= `${year}-12-31`);
+  const sales = inYear.reduce((s, t) => s + salesSupplyOf(t), 0);
+  const purchase = inYear.filter((t) => !isPayroll(t)).reduce((s, t) => s + purchaseCostOf(t), 0);
+  const payrollCost = inYear.filter(isPayroll).reduce((s, t) => s + purchaseCostOf(t), 0);
+  const pending = remainders.reduce((s, g) => s + g.remaining, 0);
+  const ledgerProfit = sales - purchase - payrollCost;
+  return {
+    sales,
+    purchase,
+    payrollCost,
+    ledgerProfit,
+    pending,
+    fixedCost,
+    profit: ledgerProfit + pending - fixedCost,
+    revenue: sales + pending,
+  };
+}
+
+// 연간 예상 이익(상반기 확정 + 하반기 예상)의 하반기 부분 — 발행일 기준(invoiceBasedProfit과 같은 규칙, 기간만 7~12월).
+// - 하반기 매출−매입: 7~12월 거래 전부(세금계산서 기준·외상 미정산 포함·공급가액), 직원급여/상여/4대보험은 따로(하반기 인건비).
+// - 예정분: 아직 안 끊은 계산서(expectedRemainders) — 발주액 − 대행구매 − 지금까지 끊은 매출(날짜 무관)이라 상반기에 끊은 기성금(상반기 확정
+//   이익에 있음)·작년까지 끊은 것(그 해 이익에 있음)·하반기에 끊은 것(하반기 장부에 있음)이 두 번 잡히지 않음. 매입은 장부에만.
 // - 남은 달 고정지출(fixedCost): 7월·이번 달 중 늦은 달부터 12월까지 고정지출 중 장부에 아직 없는 만큼(fixedCostOutlook의 h2.added).
-export function secondHalfOutlook(
-  year: number,
-  projects: OutlookProject[],
-  projectTx: OutlookTx[],
-  yearTx: OutlookTx[],
-  agencyByProject: Map<string, number>,
-  fixedCost = 0
-) {
-  const yearStart = `${year}-01-01`;
+export function secondHalfOutlook(year: number, yearTx: OutlookTx[], remainders: Pick<RemainderUnit, "remaining">[], fixedCost = 0) {
   const h2Start = `${year}-07-01`;
   const yearEnd = `${year}-12-31`;
-  const unbilled = unbilledGroups(projects);
-  const groupIndex = new Map<string, number>();
-  unbilled.forEach((g, i) => g.members.forEach((p) => groupIndex.set(p.id, i)));
-  const inUnbilled = (t: OutlookTx) => Boolean(t.project_id && groupIndex.has(t.project_id));
-
-  // 묶음마다 하반기 매입과 하반기 전에 이미 끊은 매출(기성금) — 올해 상반기분은 상반기 확정 이익(세무사 결산)에, 작년까지
-  // 끊은 것은 그 해 이익에 들어가 있어 발주액에서 뺀다(예전엔 올해 상반기분만 빼서 작년 계산서가 올해 또 잡힐 수 있었음).
-  const h2PurchaseBy = unbilled.map(() => 0);
-  const h1BilledBy = unbilled.map(() => 0);
-  const priorBilledBy = unbilled.map(() => 0);
-  const h2BilledBy = unbilled.map(() => 0);
-  for (const t of projectTx) {
-    const i = t.project_id ? groupIndex.get(t.project_id) : undefined;
-    if (i === undefined) continue;
-    if (t.type === "매입" && t.trans_date >= h2Start && t.trans_date <= yearEnd) h2PurchaseBy[i] += purchaseCostOf(t);
-    if (t.type === "매출" && t.trans_date < h2Start) {
-      if (t.trans_date < yearStart) priorBilledBy[i] += salesSupplyOf(t);
-      else h1BilledBy[i] += salesSupplyOf(t);
-    }
-    if (t.type === "매출" && t.trans_date >= h2Start && t.trans_date <= yearEnd) h2BilledBy[i] += salesSupplyOf(t);
-  }
-  const unbilledPendingProfit = unbilled.reduce(
-    (s, g, i) =>
-      s +
-      unbilledH2Profit(
-        g.quote,
-        h1BilledBy[i] + priorBilledBy[i],
-        h2PurchaseBy[i],
-        sumByProject(g.members, agencyByProject),
-        h2BilledBy[i]
-      ),
-    0
-  );
-  const total = (xs: number[]) => xs.reduce((s, v) => s + v, 0);
-
   const h2Tx = yearTx.filter((t) => t.trans_date >= h2Start && t.trans_date <= yearEnd);
-  const h2LedgerTx = h2Tx.filter((t) => !inUnbilled(t) && !isPayroll(t));
-  const h2Sales = h2LedgerTx.reduce((s, t) => s + salesSupplyOf(t), 0);
-  const h2Purchase = h2LedgerTx.reduce((s, t) => s + purchaseCostOf(t), 0);
-  const h2PayrollCost = h2Tx.filter((t) => isPayroll(t) && !inUnbilled(t)).reduce((s, t) => s + purchaseCostOf(t), 0);
+  const ledgerTx = h2Tx.filter((t) => !isPayroll(t));
+  const h2Sales = ledgerTx.reduce((s, t) => s + salesSupplyOf(t), 0);
+  const h2Purchase = ledgerTx.reduce((s, t) => s + purchaseCostOf(t), 0);
+  const h2PayrollCost = h2Tx.filter(isPayroll).reduce((s, t) => s + purchaseCostOf(t), 0);
   const h2Profit = h2Sales - h2Purchase;
+  const h2Pending = remainders.reduce((s, g) => s + g.remaining, 0);
   return {
     h2Sales,
     h2Purchase,
     h2Profit,
-    unbilledPendingProfit,
-    h1BilledSales: total(h1BilledBy),
-    priorBilledSales: total(priorBilledBy),
-    unbilledProjectNames: unbilled.map((g) => g.label),
+    h2Pending,
     h2PayrollCost,
     h2FixedCost: fixedCost,
-    h2EstimatedProfit: h2Profit + unbilledPendingProfit - h2PayrollCost - fixedCost,
+    h2EstimatedProfit: h2Profit + h2Pending - h2PayrollCost - fixedCost,
   };
 }
 
@@ -342,10 +314,10 @@ export function fixedCostProjection(months: string[], rows: FixedCostRow[], tx: 
   };
 }
 
-// 대시보드 예상 세전이익·보고서 예상 순이익율 공통 — project: 프로젝트 기준 예상 이익(이번 달~12월), h2: 하반기 예상 이익(7월·이번
-// 달 중 늦은 달~12월, 상반기는 세무사 확정치라). 장부로 보는 매입은 그 이익에 실제로 들어간 것만 — 프로젝트 기준은 프로젝트 없는
-// 매입 + 그 해 귀속 프로젝트 매입(다른 해 귀속 프로젝트의 매입은 그 해 이익), 하반기 예상은 그 해 7~12월 매입 전부.
-// today = 한국 시각 오늘(YYYY-MM-DD), yearTx = 그 해 거래 전부(client_id·category_id 포함).
+// 대시보드 예상 세전이익·보고서 예상 순이익율 공통 — annual: 발행일 기준 연간 예상 이익(이번 달~12월), project: 프로젝트 기준 예상 이익(참고
+// 보기, 이번 달~12월), h2: 하반기 예상 이익(7월·이번 달 중 늦은 달~12월, 상반기는 세무사 확정치라). 장부로 보는 매입은 그 이익에 실제로 들어간
+// 것만 — 발행일 기준·하반기 예상은 그 해 매입 전부(날짜가 그 해인 거래), 프로젝트 기준은 프로젝트 없는 매입 + 그 해 귀속 프로젝트 매입(다른 해
+// 귀속 프로젝트의 매입은 그 해 이익). today = 한국 시각 오늘(YYYY-MM-DD), yearTx = 그 해 거래 전부(client_id·category_id 포함).
 export function fixedCostOutlook(
   year: number,
   today: string,
@@ -355,6 +327,7 @@ export function fixedCostOutlook(
 ) {
   const ids = new Set(projects.map((p) => p.id));
   return {
+    annual: fixedCostProjection(openMonths(year, today), rows, yearTx),
     project: fixedCostProjection(
       openMonths(year, today),
       rows,
@@ -365,7 +338,7 @@ export function fixedCostOutlook(
 }
 
 // 미발행 묶음마다 남은 계산서 공급가액 = 발주액 − 대행구매액 − 이미 끊은 매출(날짜·외상 정산 무관, 0 아래로는 안 내려감 —
-// 수금 예정액과 같은 기준). lastBilled = 마지막으로 끊은 매출 날짜. 1월 부가세 미발행 예상분과 프로젝트 목록 "연말 점검"이 같이 씀.
+// 수금 예정액과 같은 기준). lastBilled = 마지막으로 끊은 매출 날짜. 예정분(expectedRemainders)과 프로젝트 목록 "연말 점검"이 같이 씀.
 export function unbilledRemainingByGroup<P extends OutlookProject>(
   projects: P[],
   projectTx: OutlookTx[],
@@ -388,18 +361,76 @@ export function unbilledRemainingByGroup<P extends OutlookProject>(
     });
 }
 
-// 1월 부가세(제2기 확정) 추정에 따로 더하는 "미발행 계산서 예상분"(사용자 결정). 미발행 묶음마다 남은 계산서 공급가액을
-// 12월까지 끊는다고 보고 그 10%. 그 프로젝트에 앞으로 받을 매입 계산서의 부가세는 알 수 없어 빼지 않음(실제로는 그만큼 줄어듦).
-export function unbilledInvoiceVat(
-  projects: OutlookProject[],
+// 프로젝트 귀속 연도가 들어 있는 프로젝트(예정분을 어느 해에 넣을지 정할 때)
+export type YearProject = OutlookProject & { year: number };
+
+// 예정분에서 빼는 넘어온 상태 — 앞 해에서 넘어온 선지급 공사는 계산서를 이미 끊은 것으로 봄(12/31 사용자 결정 "선지급 프로젝트는 계산서가
+// 2026에 처리 됐으니 표에만 나오게 하고 다른 금액에는 합산 안 함").
+const CARRIED_EXCLUDED_STATUSES: readonly string[] = [PROJECT_STATUS_PREPAID];
+
+/**
+ * 그 해(year) 예상에 넣는 "아직 안 끊은 계산서 예정분" 단위들(12/31 사용자 결정 "세금은 세금계산서 발행일 기준"). 단위(어미 + 귀속 하위)마다
+ * 발주액 − 대행구매 − 지금까지 끊은 매출(날짜 무관, 0 아래로 안 내려감 — unbilledRemainingByGroup)을 max(귀속 연도, 올해) 한 해에만 넣음:
+ * - 지난 해(year < 올해): 없음 — 실제로 끊은 계산서만(해가 지나면 그 해 예상에서 빠짐).
+ * - 올해: 올해 귀속 미발행 단위(진행중·선지급 공사·공사 완료·완료 수금대기) + 앞 해에서 넘어온 끝나지 않은 단위(진행중·공사 완료·완료
+ *   수금대기 — 넘어온 선지급 공사는 뺌). 귀속 연도를 다음 해로 옮기든 안 옮기든 같은 해에 한 번만 들어감.
+ * - 다음 해부터: 그 해 귀속 단위만.
+ * projects = 그 해 귀속 프로젝트(+ 올해면 앞 해의 끝나지 않은 프로젝트·그 귀속 하위 — loadEarlierOpenProjects), projectTx = 그 프로젝트들의
+ * 거래 전부(기간 무관), thisYear = 한국 시각 올해. 남은 금액이 0인 단위는 뺌. 단위의 해 = 대표(어미 단위면 어미)의 귀속 연도.
+ */
+export function expectedRemainders<P extends YearProject>(
+  year: number,
+  thisYear: number,
+  projects: P[],
   projectTx: OutlookTx[],
   agencyByProject: Map<string, number>
 ) {
+  if (year < thisYear) return [];
+  return unbilledRemainingByGroup(projects, projectTx, agencyByProject).flatMap((g) => {
+    const unitYear = g.members[0].year;
+    const carried = unitYear < year;
+    const counted = carried ? year === thisYear && !CARRIED_EXCLUDED_STATUSES.includes(g.status) : unitYear === year;
+    return counted && g.remaining > 0 ? [{ ...g, carried }] : [];
+  });
+}
+
+/** 예정분을 셀 프로젝트 묶음 — 프로젝트와 그 거래 전부(기간 무관)·프로젝트별 대행구매 합계 */
+export type ProjectSet<P extends OutlookProject = OutlookProject> = {
+  projects: P[];
+  projectTx: OutlookTx[];
+  agencyByProject: Map<string, number>;
+};
+
+/**
+ * 그 해 예정분(expectedRemainders)을 그 해 귀속 프로젝트(own) + 앞 해에서 넘어온 끝나지 않은 프로젝트(carried — loadEarlierOpenProjects, 올해만
+ * 씀)로 — 대시보드·보고서·세무사 열람이 같은 규칙으로 셈. 두 목록은 프로젝트가 겹치지 않음(귀속 연도가 다름).
+ */
+export function remaindersWithCarried(
+  year: number,
+  thisYear: number,
+  own: ProjectSet,
+  carried?: ProjectSet<YearProject> | null
+) {
+  const extra = year === thisYear ? carried : null;
+  const agency = new Map(own.agencyByProject);
+  for (const [id, amount] of extra?.agencyByProject ?? []) agency.set(id, (agency.get(id) ?? 0) + amount);
+  return expectedRemainders(
+    year,
+    thisYear,
+    [...own.projects.map((p) => ({ ...p, year })), ...(extra?.projects ?? [])],
+    [...own.projectTx, ...(extra?.projectTx ?? [])],
+    agency
+  );
+}
+
+// 1월 부가세(제2기 확정) 추정에 따로 더하는 "미발행 계산서 예상분"(사용자 결정). 그 해 예정분(expectedRemainders — 지난 해는 없음)을
+// 12월까지 끊는다고 보고 그 10%. 그 프로젝트에 앞으로 받을 매입 계산서의 부가세는 알 수 없어 빼지 않음(실제로는 그만큼 줄어듦).
+export function unbilledInvoiceVat(remainders: Pick<RemainderUnit, "remaining">[]) {
   let count = 0;
   let supply = 0;
   let vat = 0;
-  for (const g of unbilledRemainingByGroup(projects, projectTx, agencyByProject)) {
-    if (g.remaining === 0) continue;
+  for (const g of remainders) {
+    if (g.remaining <= 0) continue;
     count += 1;
     supply += g.remaining;
     vat += Math.round(g.remaining * 0.1);

@@ -75,10 +75,11 @@ export async function loadAgencyTotals(supabase: RpcClient, projectIds: string[]
 export type EarlierOpenProject = { id: string; name: string; status: string | null; quote_amount: number | null; parent_project_id: string | null; year: number };
 const EARLIER_COLUMNS = "id, name, status, quote_amount, parent_project_id, year";
 
-// 올해보다 앞 해 귀속 프로젝트 중 받을 금액이 남았을 수 있는 것(진행중·공사 완료·완료 수금대기) + 그 어미에 붙은 앞 해 "타 프로젝트
-// 귀속" 하위, 그 거래·대행구매 — 올해 화면의 "이전 연도 수금"·1~5월 "지난해 연말 점검"(12/2 사용자 결정). 수금 완료·기타로 끝낸 지난
-// 프로젝트는 안 읽음(해마다 쌓이는 귀속 하위를 다 읽지 않게 어미가 고른 것에 든 하위만).
-export async function loadEarlierOpenProjects(supabase: Supabase, year: number) {
+// 올해보다 앞 해 귀속 프로젝트 중 끝나지 않은 것(진행중·선지급 공사·공사 완료·완료 수금대기) + 그 어미에 붙은 앞 해 "타 프로젝트 귀속"
+// 하위, 그 거래·대행구매 — 올해 화면의 넘어온 프로젝트(프로젝트 목록 줄·합계 한 줄, 예상 이익의 예정분 — 12/31 사용자 결정)·"이전 연도
+// 수금"·1~5월 "지난해 연말 점검"(12/2 사용자 결정). 수금 완료·기타로 끝낸 지난 프로젝트는 안 읽음(해마다 쌓이는 귀속 하위를 다 읽지 않게
+// 어미가 고른 것에 든 하위만). agencyTotals: 대행구매 표 대신 114 SQL 함수로 합계만(세무사 계정 — 표 읽기 권한이 없음, 함수가 없으면 오류).
+export async function loadEarlierOpenProjects(supabase: Supabase, year: number, opts: { agencyTotals?: boolean } = {}) {
   const open = await fetchAllRows<EarlierOpenProject>((from, to) =>
     supabase
       .from("projects")
@@ -104,9 +105,15 @@ export async function loadEarlierOpenProjects(supabase: Supabase, year: number) 
       )
     : [];
   const projects = [...open, ...children];
-  const { projectTx, agencyByProject } = await loadProjectTxAndAgency(
-    supabase,
-    projects.map((p) => p.id)
-  );
+  const ids = projects.map((p) => p.id);
+  if (opts.agencyTotals) {
+    const [{ projectTx }, agencyByProject] = await Promise.all([
+      loadProjectTxAndAgency(supabase, ids, { agency: false }),
+      loadAgencyTotals(supabase, ids),
+    ]);
+    if (!agencyByProject) throw new Error("대행구매 합계를 불러오지 못했습니다(114 SQL 실행 전이거나 오류)");
+    return { projects, projectTx, agencyByProject };
+  }
+  const { projectTx, agencyByProject } = await loadProjectTxAndAgency(supabase, ids);
   return { projects, projectTx, agencyByProject };
 }

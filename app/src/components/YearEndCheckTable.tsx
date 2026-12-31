@@ -66,7 +66,8 @@ export function YearEndCheckTable({ year, rows }: { year: number; rows: YearEndR
   async function handleMove() {
     const ok = await confirm(
       `선택한 ${chosen.length}건(프로젝트 ${projectIds.length}개)의 귀속 연도를 ${year + 1}년으로 옮길까요? 금액은 그대로이고, ` +
-        `프로젝트 목록·대시보드·보고서에서 ${year + 1}년 프로젝트로 계산됩니다. 프로젝트 수정 화면에서 다시 바꿀 수 있어요.`,
+        `프로젝트 목록·프로젝트 기준(참고) 숫자는 ${year + 1}년 프로젝트로 계산됩니다(발행일 기준 예상은 이미 끊은 계산서는 발행한 해, ` +
+        `남은 몫은 ${year + 1}년). 프로젝트 수정 화면에서 다시 바꿀 수 있어요.`,
       { confirmLabel: `${year + 1}년으로 옮기기` }
     );
     if (!ok) return;
@@ -91,9 +92,11 @@ export function YearEndCheckTable({ year, rows }: { year: number; rows: YearEndR
   return (
     <div className="space-y-2">
       <p className="text-xs text-slate-500">
-        12월 31일까지 세금계산서를 다 발행하지 못할 프로젝트는 귀속 연도를 다음 해로 옮겨야 그 해 이익·세금 예상이 맞아요. 어미를
-        옮기면 &quot;타 프로젝트 귀속&quot; 하위와 검토중인 하위도 같이 옮겨요(자기 상태로 따로 보이는 하위는 따로 고르고, 다
-        발행했거나 수금 완료인 하위는 그 해에 남아요). 남은 발행 예정액 = 발주액 − 대행구매액 − 발행한 매출(공급가액).
+        예상 이익·세금은 계산서 발행일 기준이라 12월 31일까지 못 끊은 몫은 귀속 연도를 옮기지 않아도 1월 1일부터 다음 해 예상으로
+        넘어가요(끝나지 않은 프로젝트는 다음 해 목록에도 계속 보여요). 귀속 연도 옮기기는 선택 — 옮기면 지금(12월) 예상에서도 바로
+        빠지고 프로젝트 목록·프로젝트 기준(참고) 숫자도 다음 해로 가요. 어미를 옮기면 &quot;타 프로젝트 귀속&quot; 하위와 검토중인
+        하위도 같이 옮겨요(자기 상태로 따로 보이는 하위는 따로 고르고, 다 발행했거나 수금 완료인 하위는 그 해에 남아요). 남은 발행
+        예정액 = 발주액 − 대행구매액 − 발행한 매출(공급가액).
       </p>
       {chosen.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 px-3 py-2 text-sm print:hidden">

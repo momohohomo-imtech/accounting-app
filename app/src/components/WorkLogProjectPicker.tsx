@@ -13,6 +13,12 @@ function projectNumber(code: string | null) {
   return m ? Number(m[1]) : 0;
 }
 
+// 앞 해 귀속이어도 아직 공사 중(진행중·선지급 공사)이면 뒤 해 목록에도 "2026년" 표시와 함께 보임(12/31 사용자 결정 — 프로젝트 목록의
+// 넘어온 프로젝트와 같이, 해가 바뀌어도 연도를 바꾸지 않고 바로 고르게).
+function carriedInto(p: WorkLogProjectOption, y: number) {
+  return p.year < y && isUnderConstruction(p.status);
+}
+
 export function WorkLogProjectPicker({
   projects,
   value,
@@ -32,15 +38,23 @@ export function WorkLogProjectPicker({
   // 이미 완료 프로젝트가 선택돼 있으면 다시 열었을 때도 목록에 계속 보이도록 기본값을 맞춤.
   const [showCompleted, setShowCompleted] = useState(Boolean(selected && !isUnderConstruction(selected.status)));
 
-  const years = useMemo(() => Array.from(new Set(projects.map((p) => p.year))).sort((a, b) => b - a), [projects]);
+  // 그 날의 해(defaultYear)에 귀속 프로젝트가 없어도 넘어온 프로젝트가 있으면 그 해를 고르기 목록에 넣음(1월 초 등).
+  const hasCarriedForDefault = projects.some((p) => carriedInto(p, defaultYear));
+  const years = useMemo(
+    () =>
+      Array.from(new Set([...projects.map((p) => p.year), ...(hasCarriedForDefault ? [defaultYear] : [])])).sort(
+        (a, b) => b - a
+      ),
+    [projects, hasCarriedForDefault, defaultYear]
+  );
 
-  // 기본은 진행중만, 체크박스로 완료 등 나머지 상태도 함께 보이게. 번호(프로젝트코드
-  // 뒤 순번) 큰 것이 위로.
+  // 기본은 진행중(선지급 공사 포함)만, 체크박스로 완료 등 나머지 상태도 함께 보이게. 그 해 프로젝트 먼저(번호(프로젝트코드 뒤 순번) 큰 것이
+  // 위로), 그 아래 넘어온 앞 해 프로젝트(최근 해 먼저).
   const listForYear = useMemo(
     () =>
       [...projects]
-        .filter((p) => p.year === year && (showCompleted || isUnderConstruction(p.status)))
-        .sort((a, b) => projectNumber(b.project_code) - projectNumber(a.project_code)),
+        .filter((p) => (p.year === year && (showCompleted || isUnderConstruction(p.status))) || carriedInto(p, year))
+        .sort((a, b) => b.year - a.year || projectNumber(b.project_code) - projectNumber(a.project_code)),
     [projects, year, showCompleted]
   );
 
@@ -105,6 +119,11 @@ export function WorkLogProjectPicker({
                     }}
                     className={`w-full rounded-lg px-3 py-2 text-left text-sm ${value === p.id ? "bg-brand-navy text-white" : "text-slate-700 hover:bg-slate-100"}`}
                   >
+                    {p.year !== year && (
+                      <span className="mr-1.5 inline-block rounded border border-current px-1 align-middle text-[10px] font-semibold leading-4 opacity-75">
+                        {p.year}년
+                      </span>
+                    )}
                     {p.name}
                     {p.project_code ? ` (${p.project_code})` : ""}
                     {p.status !== "ongoing" && (

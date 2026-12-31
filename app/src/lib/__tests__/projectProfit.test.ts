@@ -2,10 +2,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   groupProjectProfit,
-  unbilledH2Profit,
   unsettledCreditPurchase,
   projectBasedProfit,
+  invoiceBasedProfit,
   secondHalfOutlook,
+  expectedRemainders,
+  remaindersWithCarried,
   groupRevenue,
   countedQuote,
   unbilledInvoiceVat,
@@ -16,6 +18,7 @@ import {
   type FixedCostTx,
   type OutlookProject,
   type OutlookTx,
+  type YearProject,
 } from "@/lib/projectProfit";
 import type { FixedCostRow } from "@/lib/fixedExpense";
 import type { CreditPayment } from "@/lib/types";
@@ -50,22 +53,6 @@ test("하위 없이 단독이면 자기 금액만, 발주액이 없으면 이익
   assert.equal(none.purchase, 300_000);
 });
 
-
-test("하반기 미발행 예상 이익: 상반기에 끊은 기성금은 상반기 결산에 있으니 빼서 두 번 안 잡음", () => {
-  // 발주 5,000만 중 5월에 기성금 2,000만 → 하반기 몫은 3,000만 − 하반기 매입 800만 − 대행구매 200만
-  assert.equal(unbilledH2Profit(50_000_000, 20_000_000, 8_000_000, 2_000_000), 20_000_000);
-  // 상반기 기성금이 없으면 예전과 같음
-  assert.equal(unbilledH2Profit(50_000_000, 0, 8_000_000, 2_000_000), 40_000_000);
-});
-
-test("하반기 미발행 예상 이익: 발주액보다 계산서를 더 끊으면 실제 금액, 하반기 전에 이미 더 끊었으면 하반기 매입만", () => {
-  // 발주 2,000만(남은 2,000만)인데 하반기에 2,500만 발행 → 매출 2,500만 − 하반기 매입 200만
-  assert.equal(unbilledH2Profit(20_000_000, 0, 2_000_000, 0, 25_000_000), 23_000_000);
-  // 남은 발주액보다 적게 끊었으면 그대로 남은 발주액 기준
-  assert.equal(unbilledH2Profit(20_000_000, 0, 2_000_000, 0, 5_000_000), 18_000_000);
-  // 발주 1,000만인데 상반기에 1,200만 발행 → 하반기 매출 없음, 하반기 매입 100만만(예전엔 −300만)
-  assert.equal(unbilledH2Profit(10_000_000, 12_000_000, 1_000_000, 0), -1_000_000);
-});
 
 test("묶음 매출: 발주액 − 대행구매, 실제로 더 끊었으면 실제 금액, 발주액 없으면 실제 매출(대행구매를 또 빼지 않음)", () => {
   assert.equal(groupRevenue(20_000_000, 2_000_000, 5_000_000), 18_000_000);
@@ -126,13 +113,20 @@ const baseTx = () => [
   buy("2026-09-02", 77_000_000),
   buy("2026-09-25", 8_000_000, null, CAT.pay),
 ];
-const h2Of = (ps: OutlookProject[], txs: OutlookTx[]) => secondHalfOutlook(2026, ps, ofProjects(txs, ps), inYear(txs), AG);
+// 그 해 귀속(2026) 프로젝트의 예정분 — 올해가 2026일 때
+const yearOf = (ps: OutlookProject[], year = 2026): YearProject[] => ps.map((p) => ({ ...p, year }));
+const remaindersOf = (ps: OutlookProject[], txs: OutlookTx[], thisYear = 2026) =>
+  expectedRemainders(2026, thisYear, yearOf(ps), ofProjects(txs, ps), AG);
+const h2Of = (ps: OutlookProject[], txs: OutlookTx[]) => secondHalfOutlook(2026, inYear(txs), remaindersOf(ps, txs));
 
-test("하반기 예상: 화면 예시와 같은 3,700만, (나) 프로젝트 매입은 한 번만 차감", () => {
+test("하반기 예상: 화면 예시와 같은 3,700만 — 장부는 그대로, 예정분은 발주액 − 대행구매 − 끊은 계산서(매입은 장부에서 한 번만)", () => {
   const h2 = h2Of([PA, PB], baseTx());
-  assert.equal(h2.h2Profit, 10_000_000);
-  assert.equal(h2.unbilledPendingProfit, 35_000_000);
+  // 하반기 장부: 매출 8,000만 − 매입(A 5,000만 + 일반 7,000만) = −4,000만
+  assert.equal(h2.h2Profit, -40_000_000);
+  // 예정분: A 9,000만 − 대행구매 500만 − 끊은 계산서 0 = 8,500만
+  assert.equal(h2.h2Pending, 85_000_000);
   assert.equal(h2.h2PayrollCost, 8_000_000);
+  // −4,000만 + 8,500만 − 800만 = 3,700만(예전 (가)/(나) 나눔과 같은 합계)
   assert.equal(h2.h2EstimatedProfit, 37_000_000);
 });
 
@@ -144,14 +138,14 @@ test("외상 미정산도 세금계산서 기준으로 반영: 미지급 매입�
   assert.equal(h2Of([PA, PB], credit).h2EstimatedProfit, 37_000_000);
 });
 
-test("인건비 카테고리에 프로젝트를 지정해도 하반기 인건비로 차감(미발행 프로젝트 것은 그 프로젝트 매입으로 한 번만)", () => {
+test("인건비 카테고리에 프로젝트를 지정해도 하반기 인건비로 한 번만 차감", () => {
   // 수금완료 B에 지정한 인건비 300만 → 인건비로 차감
   const withB = h2Of([PA, PB], [...baseTx(), buy("2026-10-10", 3_000_000, "PB", CAT.pay)]);
   assert.equal(withB.h2PayrollCost, 11_000_000);
   assert.equal(withB.h2EstimatedProfit, 34_000_000);
-  // 진행중 A에 지정한 인건비 300만 → A의 하반기 매입으로 차감되고 인건비에는 안 들어감(두 번 안 뺌)
+  // 진행중 A에 지정한 인건비 300만도 인건비로 한 번만(예정분은 매입을 빼지 않으니 두 번 안 뺌)
   const withA = h2Of([PA, PB], [...baseTx(), buy("2026-10-10", 3_000_000, "PA", CAT.pay)]);
-  assert.equal(withA.h2PayrollCost, 8_000_000);
+  assert.equal(withA.h2PayrollCost, 11_000_000);
   assert.equal(withA.h2EstimatedProfit, 34_000_000);
 });
 
@@ -221,9 +215,11 @@ test("하반기 예상: 발주액보다 더 끊은 계산서는 실제 금액으
   const awaiting: OutlookProject = { id: "PW", name: "수금대기 W", status: "done_awaiting_payment", quote_amount: 20_000_000 };
   const txs = [...baseTx(), buy("2026-10-10", 2_200_000, "PW"), sale("2026-10-28", 27_500_000, "PW", "credit")];
   const h2 = h2Of([PA, PB, awaiting], txs);
-  // A 3,500만 + W(2,500만 − 200만) 2,300만 = 5,800만
-  assert.equal(h2.unbilledPendingProfit, 58_000_000);
-  assert.equal(h2.h2EstimatedProfit, 10_000_000 + 58_000_000 - 8_000_000);
+  // W는 발주액(2,000만)보다 더 끊어서(2,500만, 장부에 그대로) 예정분 없음 → 예정분은 A 8,500만만
+  assert.equal(h2.h2Pending, 85_000_000);
+  // 장부: 매출(8,000만 + 2,500만) − 매입(5,000만 + 7,000만 + 200만) = −1,700만 → −1,700만 + 8,500만 − 800만 = 6,000만(예전과 같음)
+  assert.equal(h2.h2Profit, -17_000_000);
+  assert.equal(h2.h2EstimatedProfit, 60_000_000);
 });
 
 test("프로젝트 기준: 외상 미정산 매입도 비용으로(세금계산서 기준)", () => {
@@ -249,8 +245,10 @@ test("1월 부가세 미발행 예상분: 남은 발주액(대행구매·이미 
   ];
   // A: 9,000만 − 대행구매 500만 = 8,500만 → 850만 / D: 3,000만 − 2,000만 = 1,000만 → 100만
   // E·F: 남은 것 없음 / 수금완료 B·검토중·발주액 0원: 대상 아님
-  assert.deepEqual(unbilledInvoiceVat(ps, ofProjects(txs, ps), AG), { count: 2, supply: 95_000_000, vat: 9_500_000 });
-  assert.deepEqual(unbilledInvoiceVat([PB], ofProjects(txs, [PB]), AG), { count: 0, supply: 0, vat: 0 });
+  assert.deepEqual(unbilledInvoiceVat(remaindersOf(ps, txs)), { count: 2, supply: 95_000_000, vat: 9_500_000 });
+  assert.deepEqual(unbilledInvoiceVat(remaindersOf([PB], txs)), { count: 0, supply: 0, vat: 0 });
+  // 해가 지나면(올해 2027에 2026년을 볼 때) 그 해 예정분 없음 — 1월 부가세에 못 끊은 몫을 더하지 않음
+  assert.deepEqual(unbilledInvoiceVat(remaindersOf(ps, txs, 2027)), { count: 0, supply: 0, vat: 0 });
 });
 
 // ── 어미 + 귀속 하위 묶음 (가짜 데이터) ──
@@ -270,31 +268,33 @@ test("하반기 예상: 귀속 하위에 끊은 매출은 어미 발주액에 �
     sale("2026-09-10", 11_000_000, "PC"), // 하반기에 하위로 끊은 1,000만 — 어미 발주액의 일부
   ];
   const h2 = h2Of([PA, PB, child], txs);
-  // 하반기 매출-매입은 하위 매출을 빼고 1,000만, 미발행 = 9,000만 − 1,000만(상반기분) − 5,000만 − 500만 = 2,500만
-  assert.equal(h2.h2Profit, 10_000_000);
-  assert.equal(h2.unbilledPendingProfit, 25_000_000);
-  assert.equal(h2.h1BilledSales, 10_000_000);
+  // 하반기 장부: 매출(8,000만 + 하위 1,000만) − 매입 1억 2,000만 = −3,000만, 예정분 = 9,000만 − 500만 − 하위로 끊은 2,000만(상반기분은 상반기
+  // 확정 이익에, 하반기분은 장부에 있음) = 6,500만
+  assert.equal(h2.h2Profit, -30_000_000);
+  assert.equal(h2.h2Pending, 65_000_000);
   assert.equal(h2.h2EstimatedProfit, 27_000_000);
-  assert.deepEqual(h2.unbilledProjectNames, ["진행중 A 외 1건"]);
+  assert.deepEqual(
+    remaindersOf([PA, PB, child], txs).map((g) => g.label),
+    ["진행중 A 외\u00a01건"]
+  );
 });
 
 test("하반기 예상: 타 프로젝트 귀속 하위의 발주액도 어미 묶음 발주액으로(예전엔 빠졌음), 하위 매입은 한 번만", () => {
   const child = childOf("PC", "PA", 10_000_000);
   const txs = [...baseTx(), buy("2026-10-01", 2_200_000, "PC")];
   const h2 = h2Of([PA, PB, child], txs);
-  // 미발행 = (9,000만 + 1,000만) − (5,000만 + 200만) − 500만 = 4,300만, 하위 매입 200만은 미발행 쪽에서만 차감
-  assert.equal(h2.unbilledPendingProfit, 43_000_000);
-  assert.equal(h2.h2Profit, 10_000_000);
+  // 예정분 = (9,000만 + 1,000만) − 500만 = 9,500만, 하위 매입 200만은 장부에서만 차감
+  assert.equal(h2.h2Pending, 95_000_000);
+  assert.equal(h2.h2Profit, -42_000_000);
   assert.equal(h2.h2EstimatedProfit, 45_000_000);
 });
 
 test("하반기 예상: 작년에 끊은 계산서도 발주액에서 뺌(그 해 이익에 이미 들어감)", () => {
   const txs = [...baseTx(), sale("2025-12-15", 22_000_000, "PA")];
   const h2 = h2Of([PA, PB], txs);
-  // 미발행 = 9,000만 − 2,000만(작년분) − 5,000만 − 500만 = 1,500만
-  assert.equal(h2.unbilledPendingProfit, 15_000_000);
-  assert.equal(h2.priorBilledSales, 20_000_000);
-  assert.equal(h2.h1BilledSales, 0);
+  // 예정분 = 9,000만 − 500만 − 2,000만(작년분 — 작년 이익에 있음) = 6,500만, 올해 장부엔 작년 계산서가 없음
+  assert.equal(h2.h2Pending, 65_000_000);
+  assert.equal(h2.h2Profit, -40_000_000);
   assert.equal(h2.h2EstimatedProfit, 17_000_000);
 });
 
@@ -303,7 +303,7 @@ test("1월 부가세 미발행 예상분: 하위 발주액은 더하고 하위�
   const ps = [PA, PB, child];
   const txs = [...baseTx(), sale("2026-09-10", 11_000_000, "PC")];
   // (9,000만 + 1,000만) − 대행구매 500만 − 하위 매출 1,000만 = 8,500만 → 850만, 묶음 1건
-  assert.deepEqual(unbilledInvoiceVat(ps, ofProjects(txs, ps), AG), { count: 1, supply: 85_000_000, vat: 8_500_000 });
+  assert.deepEqual(unbilledInvoiceVat(remaindersOf(ps, txs)), { count: 1, supply: 85_000_000, vat: 8_500_000 });
 });
 
 test("묶음 상태: 귀속 하위는 어미 상태를 따르고, 자기 상태가 있는 하위는 자기 상태로", () => {
@@ -313,8 +313,9 @@ test("묶음 상태: 귀속 하위는 어미 상태를 따르고, 자기 상태�
   // 자기 상태가 진행중인 하위는 그 하위만 미발행 대상(어미 없이 하위 이름으로)
   const ongoingChild = childOf("PXO", "PX", 4_000_000, "ongoing");
   const ps = [doneRoot, merged, ongoingChild];
-  assert.deepEqual(unbilledInvoiceVat(ps, [], new Map()), { count: 1, supply: 4_000_000, vat: 400_000 });
-  assert.deepEqual(secondHalfOutlook(2026, ps, [], [], new Map()).unbilledProjectNames, ["귀속 하위 PXO"]);
+  const remainders = expectedRemainders(2026, 2026, yearOf(ps), [], new Map());
+  assert.deepEqual(unbilledInvoiceVat(remainders), { count: 1, supply: 4_000_000, vat: 400_000 });
+  assert.deepEqual(remainders.map((g) => g.label), ["귀속 하위 PXO"]);
 });
 
 test("검토중 어미의 귀속 하위 발주액도 합계에서 뺌(이미 쓴 매입은 비용)", () => {
@@ -326,6 +327,10 @@ test("검토중 어미의 귀속 하위 발주액도 합계에서 뺌(이미 쓴
   assert.equal(est.quoteTotal, 0);
   assert.equal(est.profit, -1_000_000);
   assert.equal(est.revenue, 0);
+  // 발행일 기준도 같음 — 검토중 묶음은 예정분 없음, 이미 쓴 매입만 장부에
+  const remainders = expectedRemainders(2026, 2026, yearOf(ps), ofProjects(txs, ps), new Map());
+  assert.deepEqual(remainders, []);
+  assert.equal(invoiceBasedProfit(2026, inYear(txs), remainders).profit, -1_000_000);
   // 진행중 어미면 하위 발주액까지 예상 매출액
   assert.equal(projectBasedProfit([{ ...reviewRoot, status: "ongoing" }, child], [], [], new Map()).revenue, 25_000_000);
 });
@@ -438,7 +443,7 @@ test("남은 달 고정지출: 줄마다 달 평균과 그 달 장부 중 큰 �
   assert.equal(fixedCostProjection(["2026-11"], [], tx).applied, false);
 });
 
-test("남은 달 고정지출: 프로젝트 기준은 그 해 귀속 프로젝트·프로젝트 없는 매입만 장부로, 하반기는 7월부터 그 해 매입 전부", () => {
+test("남은 달 고정지출: 발행일 기준 연간은 그 해 매입 전부, 프로젝트 기준은 그 해 귀속 프로젝트·프로젝트 없는 매입만 장부로, 하반기는 7월부터", () => {
   const ps: OutlookProject[] = [{ id: "P26", name: "가짜 올해", status: "ongoing", quote_amount: 10_000_000 }];
   const tx = [
     fbuy("2026-03-05", 1_100_000, { category: "k-lodge", cat: LODGE_CAT, project: "OLD" }), // 다른 해 귀속 프로젝트 숙박비
@@ -451,12 +456,17 @@ test("남은 달 고정지출: 프로젝트 기준은 그 해 귀속 프로젝�
   assert.deepEqual([o.project.planned, o.project.booked, o.project.added], [20_000_000, 2_000_000, 18_000_000]);
   // 하반기 7~12월 6달 × 200만 − 8월 장부 100만(하반기 예상에는 그 해 하반기 매입이 전부 들어가 있음)
   assert.deepEqual([o.h2.planned, o.h2.booked, o.h2.added], [12_000_000, 1_000_000, 11_000_000]);
+  // 발행일 기준 연간 3~12월 10달 × 200만 − 장부(3월 100만 + 4월 200만 + 8월 100만 — 그 해 매입이 전부 장부에 있음)
+  assert.deepEqual([o.annual.planned, o.annual.booked, o.annual.added], [20_000_000, 4_000_000, 16_000_000]);
   // 지난 해는 장부 마감 — 반영 없음
   const past = fixedCostOutlook(2025, "2026-03-10", [LODGING], ps, tx);
-  assert.deepEqual([past.project.added, past.h2.added, past.project.applied], [0, 0, false]);
+  assert.deepEqual(
+    [past.project.added, past.h2.added, past.annual.added, past.project.applied, past.annual.applied],
+    [0, 0, 0, false, false]
+  );
 });
 
-test("남은 달 고정지출을 프로젝트 기준 예상 이익·하반기 예상 이익에서 뺌(넘기지 않으면 예전과 같음)", () => {
+test("남은 달 고정지출을 발행일 기준·프로젝트 기준 예상 이익·하반기 예상 이익에서 뺌(넘기지 않으면 예전과 같음)", () => {
   const txs = baseTx();
   const base = projectBasedProfit([PA, PB], ofProjects(txs, [PA, PB]), inYear(txs), AG);
   const withFixed = projectBasedProfit([PA, PB], ofProjects(txs, [PA, PB]), inYear(txs), AG, 3_000_000);
@@ -464,10 +474,14 @@ test("남은 달 고정지출을 프로젝트 기준 예상 이익·하반기 �
   assert.equal(withFixed.fixedCost, 3_000_000);
   assert.equal(withFixed.profit, base.profit - 3_000_000);
   assert.equal(withFixed.revenue, base.revenue);
-  const h2 = secondHalfOutlook(2026, [PA, PB], ofProjects(txs, [PA, PB]), inYear(txs), AG, 2_000_000);
+  const h2 = secondHalfOutlook(2026, inYear(txs), remaindersOf([PA, PB], txs), 2_000_000);
   assert.equal(h2.h2FixedCost, 2_000_000);
   assert.equal(h2.h2EstimatedProfit, 37_000_000 - 2_000_000);
   assert.equal(h2Of([PA, PB], txs).h2FixedCost, 0);
+  const annual = invoiceBasedProfit(2026, inYear(txs), remaindersOf([PA, PB], txs), 3_000_000);
+  assert.equal(annual.fixedCost, 3_000_000);
+  assert.equal(annual.profit, 37_000_000 - 3_000_000);
+  assert.equal(annual.revenue, 165_000_000);
 });
 
 test("남은 달 고정지출 매입세액(1월 부가세용): 줄마다·달마다 달 평균 매입세액 중 장부에 없는 만큼, 불공제·비과세는 0", () => {
@@ -484,4 +498,102 @@ test("남은 달 고정지출 매입세액(1월 부가세용): 줄마다·달마
   assert.equal(r.monthlyVat, 300_000);
   // 매입세액 칸이 없는 줄(예전 형태)은 0
   assert.equal(fixedCostProjection(["2026-12"], [RENT], []).vatAdded, 0);
+});
+
+// ── 계산서 발행일 기준 예상(12/31 사용자 결정) — 끊은 계산서는 날짜대로, 못 끊은 몫(예정분)은 max(귀속 연도, 올해) 한 해에만 (가짜 자료) ──
+test("발행일 기준 연간: 장부(그 해 거래 전부) + 예정분 — 모두 올해에 끊었으면 프로젝트 기준과 같은 숫자", () => {
+  const txs = baseTx();
+  const annual = invoiceBasedProfit(2026, inYear(txs), remaindersOf([PA, PB], txs));
+  // 장부: 매출 8,000만 − 매입 1억 2,000만 − 인건비 800만 = −4,800만, 예정분 8,500만 → 3,700만
+  assert.deepEqual(
+    [annual.sales, annual.purchase, annual.payrollCost, annual.ledgerProfit, annual.pending],
+    [80_000_000, 120_000_000, 8_000_000, -48_000_000, 85_000_000]
+  );
+  assert.equal(annual.profit, 37_000_000);
+  assert.equal(annual.revenue, 165_000_000);
+  const project = projectBasedProfit([PA, PB], ofProjects(txs, [PA, PB]), inYear(txs), AG);
+  assert.deepEqual([project.profit, project.revenue], [annual.profit, annual.revenue]);
+  // 다른 해 거래가 섞여 들어와도 그 해 것만
+  assert.equal(invoiceBasedProfit(2026, [...txs, sale("2027-01-05", 11_000_000)], remaindersOf([PA, PB], txs)).sales, 80_000_000);
+});
+
+test("발행일 기준: 작년에 끊은 계산서는 작년 이익 — 올해는 남은 몫만(프로젝트 기준은 귀속 연도라 올해에 다 넣음)", () => {
+  const txs = [...baseTx(), sale("2025-12-15", 22_000_000, "PA")];
+  const annual = invoiceBasedProfit(2026, inYear(txs), remaindersOf([PA, PB], txs));
+  // 예정분 = 9,000만 − 500만 − 작년 2,000만 = 6,500만 → −4,800만 + 6,500만 = 1,700만
+  assert.equal(annual.profit, 17_000_000);
+  assert.equal(annual.revenue, 80_000_000 + 65_000_000);
+  // 프로젝트 기준은 작년 계산서도 발주액 안이라 3,700만 그대로 — 두 기준 차이 = 작년에 끊은 2,000만
+  assert.equal(projectBasedProfit([PA, PB], ofProjects(txs, [PA, PB]), inYear(txs), AG).profit, 37_000_000);
+});
+
+test("예정분 연도: 지난 해는 없음, 올해는 올해 귀속(선지급 포함) + 넘어온 끝나지 않은 단위(넘어온 선지급 제외), 다음 해는 그 해 귀속만", () => {
+  const p = (id: string, status: string, year: number, quote = 10_000_000, parent: string | null = null): YearProject => ({
+    id,
+    name: id,
+    status,
+    quote_amount: quote,
+    parent_project_id: parent,
+    year,
+  });
+  const ps = [
+    p("N-ONGOING", "ongoing", 2027),
+    p("N-PREPAID", "prepaid", 2027), // 올해 귀속 선지급 — 넣음
+    p("O-ONGOING", "ongoing", 2026), // 넘어온 진행중 — 넣음
+    p("O-DONE", "done", 2026),
+    p("O-AWAIT", "done_awaiting_payment", 2025), // 두 해 전 것도 끝나지 않았으면 넣음
+    p("O-PREPAID", "prepaid", 2026), // 넘어온 선지급 — 뺌(사용자 결정)
+    p("O-COLLECTED", "collected", 2026), // 수금 완료 — 대상 아님
+    p("O-REVIEW", "review", 2026), // 검토중 — 대상 아님
+    p("FUTURE", "ongoing", 2028), // 다음 해 귀속 — 올해엔 안 넣음
+  ];
+  const ids = (year: number, thisYear: number) => expectedRemainders(year, thisYear, ps, [], new Map()).map((g) => g.members[0].id);
+  assert.deepEqual(ids(2027, 2027), ["N-ONGOING", "N-PREPAID", "O-ONGOING", "O-DONE", "O-AWAIT"]);
+  assert.deepEqual(
+    expectedRemainders(2027, 2027, ps, [], new Map()).map((g) => g.carried),
+    [false, false, true, true, true]
+  );
+  // 지난 해(2026)를 올해(2027)에 보면 예정분 없음 — 실제로 끊은 계산서만
+  assert.deepEqual(ids(2026, 2027), []);
+  // 다음 해(2028)는 그 해 귀속만 — 넘어온 것은 올해(2027)에 이미 들어감
+  assert.deepEqual(ids(2028, 2027), ["FUTURE"]);
+  // 남은 금액이 없는 단위는 뺌(발주액만큼 끊음)
+  const billedAll = [sale("2027-03-01", 11_000_000, "N-ONGOING")];
+  assert.ok(!expectedRemainders(2027, 2027, ps, billedAll, new Map()).some((g) => g.members[0].id === "N-ONGOING"));
+});
+
+test("예정분: 넘어온 어미의 올해 귀속 하위(타 프로젝트 귀속)는 어미 묶음으로 한 번만 — 어미 상태·어미 연도를 따름", () => {
+  const parent: YearProject = { id: "OP", name: "넘어온 어미", status: "ongoing", quote_amount: 30_000_000, parent_project_id: null, year: 2026 };
+  const child: YearProject = { id: "NC", name: "올해 하위", status: "merged", quote_amount: 5_000_000, parent_project_id: "OP", year: 2027 };
+  const txs = [sale("2026-11-01", 11_000_000, "OP"), sale("2027-02-01", 5_500_000, "NC")];
+  const units = expectedRemainders(2027, 2027, [parent, child], txs, new Map([["OP", 2_000_000]]));
+  // (3,000만 + 500만) − 대행구매 200만 − (1,000만 + 500만) = 1,800만, 넘어온 단위 하나
+  assert.deepEqual(
+    units.map((g) => [g.members.map((m) => m.id), g.remaining, g.carried]),
+    [[["OP", "NC"], 18_000_000, true]]
+  );
+  // 넘어온 어미가 선지급이면 하위까지 뺌
+  assert.deepEqual(expectedRemainders(2027, 2027, [{ ...parent, status: "prepaid" }, child], txs, new Map()), []);
+});
+
+test("귀속 연도를 다음 해로 옮기든 안 옮기든 같은 해(올해)에 같은 예정분 — 지난 해 예상에서는 빠짐", () => {
+  const stay: OutlookProject = { id: "X", name: "가짜 공사", status: "ongoing", quote_amount: 50_000_000 };
+  const txs = [sale("2026-10-01", 11_000_000, "X"), buy("2026-10-02", 22_000_000, "X")];
+  const carried = { projects: [{ ...stay, year: 2026 }], projectTx: ofProjects(txs, [stay]), agencyByProject: new Map<string, number>() };
+  const none = { projects: [] as OutlookProject[], projectTx: [] as OutlookTx[], agencyByProject: new Map<string, number>() };
+  // 옮기지 않음: 2027년(올해)에 넘어온 프로젝트로 예정분 4,000만
+  const notMoved = remaindersWithCarried(2027, 2027, none, carried);
+  // 옮김: 2027년 귀속 프로젝트로 같은 4,000만
+  const moved = remaindersWithCarried(2027, 2027, { projects: [stay], projectTx: ofProjects(txs, [stay]), agencyByProject: new Map() }, null);
+  assert.deepEqual([notMoved.map((g) => g.remaining), moved.map((g) => g.remaining)], [[40_000_000], [40_000_000]]);
+  assert.deepEqual([notMoved[0].carried, moved[0].carried], [true, false]);
+  // 2026년(지난 해)은 어느 쪽이든 예정분 없음 — 2026년 이익은 그 해에 끊은 1,000만·매입 2,000만만
+  const past = remaindersWithCarried(2026, 2027, { projects: [stay], projectTx: ofProjects(txs, [stay]), agencyByProject: new Map() }, carried);
+  assert.deepEqual(past, []);
+  assert.equal(invoiceBasedProfit(2026, txs, past).profit, 10_000_000 - 20_000_000);
+  // 넘어온 프로젝트는 올해를 볼 때만 — 다음 해를 미리 볼 땐 안 넣음
+  assert.deepEqual(remaindersWithCarried(2028, 2027, none, carried), []);
+  // 대행구매는 두 목록에서 합쳐서(겹치지 않는 프로젝트)
+  const withAgency = remaindersWithCarried(2027, 2027, none, { ...carried, agencyByProject: new Map([["X", 3_000_000]]) });
+  assert.deepEqual(withAgency.map((g) => g.remaining), [37_000_000]);
 });
