@@ -1,6 +1,5 @@
 import { cookies } from "next/headers";
 import { getCurrentRole, getCurrentUser } from "@/lib/currentRole";
-import { createClient } from "@/lib/supabase/server";
 import { CollapsibleSection } from "@/components/CollapsibleSection";
 import { PushDeviceCard, PushKeySetup, PushSendPanel, StartPagePicker } from "@/components/AppSettings";
 import { START_PAGE_COOKIE, isStartPageKey, startPageOptions } from "@/lib/startPage";
@@ -9,13 +8,7 @@ import { loadPushPanel } from "@/lib/pushLoad";
 // 앱 설정(12/12 사용자 요청): 시작 화면 고르기(이 기기) · 휴대폰 앱 설치 안내 · 이 기기 알림 받기 · 관리자 알림 키·알림 보내기.
 export default async function AppSettingsPage() {
   const [user, role, cookieStore] = await Promise.all([getCurrentUser(), getCurrentRole(), cookies()]);
-  let taxAgentBank = false;
-  if (role === "tax_agent") {
-    const supabase = await createClient();
-    const { data } = await supabase.from("bank_accounts").select("id").limit(1);
-    taxAgentBank = (data?.length ?? 0) > 0;
-  }
-  const options = startPageOptions(role, taxAgentBank);
+  const options = startPageOptions(role);
   const saved = cookieStore.get(START_PAGE_COOKIE)?.value;
   const current = isStartPageKey(saved) && options.some((o) => o.key === saved) ? saved : null;
   const isAdmin = role === "admin";
