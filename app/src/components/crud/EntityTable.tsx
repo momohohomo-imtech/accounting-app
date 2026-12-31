@@ -663,7 +663,9 @@ export function EntityTable({
     <Table
       ref={tableRef}
       className={cx(
-        "sticky-col-table min-w-(--entity-min-w) md:min-w-[700px]",
+        // print:min-w-0 — 인쇄 폭(약 718px)에 휴대폰 최소 폭이 걸려 오른쪽 칸(미수 금액 등)이 종이 밖으로 잘렸음(12/31 심층 점검).
+        // 인쇄는 종이 폭에 맞추고 글자 작게·칸 사이 좁게(금액이 두 줄로 안 끊기게)·머리글 줄바꿈(좁은 칸 머리글이 옆 칸과 겹쳤음)
+        "sticky-col-table min-w-(--entity-min-w) md:min-w-[700px] print:min-w-0 print:text-xs print:[&_td]:pr-2 print:[&_th]:pr-2 print:[&_th]:whitespace-normal",
         hasWidths && "md:table-fixed print:table-fixed"
       )}
       style={{ "--entity-min-w": `${mobileMinWidth}px` } as CSSProperties}

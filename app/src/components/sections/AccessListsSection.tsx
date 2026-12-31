@@ -32,7 +32,10 @@ export async function AccessListsSection({ year, month }: { year?: string; month
     await Promise.all([
       fetchAllData((from, to) => supabase.from("sites").select("id, name").order("name").order("id").range(from, to)),
       supabase.from("daily_worker_offices").select("id, name").order("name"),
-      supabase.from("daily_workers").select("id, name, office_id, status, grade").eq("status", "active").order("name"),
+      // 근무중 근로자 고르기 목록 — 해마다 늘어나는 목록이라 1,000명에서 잘리지 않게 끝까지(이름이 같을 수 있어 id 순 덧붙임)
+      fetchAllData((from, to) =>
+        supabase.from("daily_workers").select("id, name, office_id, status, grade").eq("status", "active").order("name").order("id").range(from, to)
+      ),
       supabase.from("employees").select("id, name, employee_no"),
       supabase.from("access_lists").select("id, created_at").order("created_at", { ascending: false }).limit(1),
       supabase
