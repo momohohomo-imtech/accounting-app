@@ -23,7 +23,7 @@ export type FieldConfig = {
   type?: "text" | "textarea" | "date" | "tel" | "email" | "number" | "select" | "checkbox" | "time" | "project-search" | "color-swatch";
   required?: boolean;
   /** `color` on an option renders that option's text in that color in the table view. */
-  options?: { value: string; label: string; color?: "red" | "blue" | "green" }[];
+  options?: { value: string; label: string; color?: "red" | "blue" | "green" | "orange" }[];
   /** Options for type "project-search", grouped/filterable by year + site. */
   projectSearchOptions?: ProjectSearchOption[];
   step?: string;

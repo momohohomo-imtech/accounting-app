@@ -23,6 +23,7 @@ import { LinkButton } from "@/components/ui/Button";
 import {
   PROJECT_STATUS_OPTIONS,
   PROJECT_STATUS_AWAITING_PAYMENT,
+  PROJECT_STATUS_PREPAID,
   PROJECT_STATUS_MERGED,
   projectStatusLabel,
 } from "@/lib/projectStatus";
@@ -63,11 +64,12 @@ function statusRowColor(status: string | null | undefined): RowBgColor | undefin
   if (status === "review" || status === "etc") return "gray";
   if (status === "ongoing") return "red";
   if (status === PROJECT_STATUS_AWAITING_PAYMENT) return "blue";
+  if (status === PROJECT_STATUS_PREPAID) return "orange";
   return undefined;
 }
 // rowColorKey 필드는 색상 이름을 그대로 값으로 쓰므로(예: "green" → "green") 항등 매핑이면 충분.
 const ROW_COLOR_IDENTITY_MAP: Record<string, RowBgColor> = Object.fromEntries(
-  (["green", "gray", "blue", "red"] as RowBgColor[]).map((c) => [c, c])
+  (["green", "gray", "blue", "red", "orange"] as RowBgColor[]).map((c) => [c, c])
 );
 // 귀속 그룹(부모 프로젝트 id 기준) 표시용 — 프로젝트명 옆 동그라미 색. 같은 부모로 묶인 행끼리
 // 같은 색, 서로 다른 그룹은 이 팔레트를 돌려가며 다른 색을 쓴다.
