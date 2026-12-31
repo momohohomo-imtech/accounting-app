@@ -554,6 +554,12 @@ export async function ProjectProfitReport({
               <p className="mt-0.5 text-[11px] text-slate-400 print:text-[8px]">진행중·공사 완료·수금 대기 프로젝트만 계산</p>
             )
           )}
+          {/* 계산서 초과(12/31 사용자 결정 "안내만") — 끊은 계산서가 수주예상액보다 많으면 그 차액은 남은 금액·수금 예정액에 안 들어감. */}
+          {receivable && receivable.overBilled > 0 && (
+            <p className="mt-0.5 text-[11px] font-semibold text-amber-700 print:text-[8px]">
+              계산서가 수주예상액보다 {formatWon(receivable.overBilled)} 많음 — 발주액 확인(차액은 남은 금액에 미포함)
+            </p>
+          )}
           {receivable && receivable.quote > 0 && receivable.amount > 0 && finalProfit !== null && finalProfit < 0 && (
             <p className="mt-0.5 text-[11px] font-semibold text-red-600 print:text-[8px]">
               다 받아도 이익금 {formatWon(finalProfit)}

@@ -36,6 +36,7 @@ import { fetchAllRows, fetchAllCreditPayments } from "@/lib/supabaseFetchAll";
 import {
   billedSalesByProject,
   earlierSplitLabel,
+  overBilledUnits,
   earlierYearLabel,
   earlierYearReceivables,
   expectedReceivableByStatus as receivableByStatus,
@@ -555,6 +556,13 @@ export default async function DashboardPage({
       )
     : null;
   const earlierSplit = earlierReceivable ? earlierSplitLabel(earlierReceivable) : "";
+  // 계산서 초과(12/31 사용자 결정 "안내만") — 그 해 프로젝트와 (올해를 볼 때) 앞 해에서 넘어온 프로젝트 중 끊은 계산서가 수주예상액보다 많은 단위.
+  // 수금 예정액·이전 연도 수금은 수주예상액 기준이라 그 차액은 안 들어감 — 숫자는 그대로, 발주액 확인 알림만(lib/expectedReceivable.ts).
+  const overBilled = [
+    ...overBilledUnits(yearProjects, o.agencyByProject, billedSalesByProject(o.projectTx)),
+    ...(earlier ? overBilledUnits(earlier.projects, earlier.agencyByProject, billedSalesByProject(earlier.projectTx)) : []),
+  ];
+  const overBilledTotal = overBilled.reduce((s, u) => s + u.amount, 0);
   const lastYearEndRows =
     earlier && today.month <= 5
       ? unbilledRemainingByGroup(
@@ -572,6 +580,7 @@ export default async function DashboardPage({
     Number(duplicateGroupCount + uncategorized.length > 0) +
     Number(yearEndRows.length > 0) +
     Number((earlierReceivable?.count ?? 0) > 0) +
+    Number(overBilled.length > 0) +
     Number(lastYearEndRows.length > 0) +
     Number(stoppedFixed.length > 0);
 
@@ -726,6 +735,14 @@ export default async function DashboardPage({
                 {earlierReceivable && earlierReceivable.count > 0 && (
                   <CheckItem href={`/projects?year=${earlierReceivable.years[0].year}`} label="이전 연도 수금" tone="amber">
                     {`${earlierReceivable.years.map(earlierYearLabel).join(" · ")} 수금 예정${earlierSplit ? `(${earlierSplit})` : ""} — ${selectedYear}년 수금 예정액 미포함`}
+                  </CheckItem>
+                )}
+                {overBilled.length > 0 && (
+                  <CheckItem href={`/projects?year=${selectedYear}`} label="계산서 초과" tone="amber">
+                    {`끊은 계산서가 수주예상액보다 많은 프로젝트 ${overBilled.length}건(${overBilled
+                      .slice(0, 3)
+                      .map((u) => u.label)
+                      .join(", ")}${overBilled.length > 3 ? " 외" : ""}) · 합 ${formatWon(overBilledTotal)} — 발주액 확인(차액은 수금 예정액에 미포함)`}
                   </CheckItem>
                 )}
                 {lastYearEndRows.length > 0 && (

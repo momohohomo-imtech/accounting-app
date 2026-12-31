@@ -34,7 +34,8 @@ function sortValue(b: BackupRow, key: SortKey): string | number {
   }
 }
 
-export function BackupsTable({ backups }: { backups: BackupRow[] }) {
+// canRestore — 복구 단추는 관리자만(12/31 사용자 결정 "관리자만 복원", 서버 액션·DB 120 SQL도 확인).
+export function BackupsTable({ backups, canRestore }: { backups: BackupRow[]; canRestore: boolean }) {
   const [sortKey, setSortKey] = useState<SortKey | null>(null);
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
 
@@ -106,7 +107,7 @@ export function BackupsTable({ backups }: { backups: BackupRow[] }) {
             <td className="py-2 text-right">
               <div className="flex justify-end gap-2">
                 {b.signedUrl && <BackupDownloadLink fileName={b.file_name} url={b.signedUrl} />}
-                <RestoreBackupButton fileName={b.file_name} />
+                {canRestore && <RestoreBackupButton fileName={b.file_name} />}
                 <DeleteBackupButton id={b.id} fileName={b.file_name} />
               </div>
             </td>

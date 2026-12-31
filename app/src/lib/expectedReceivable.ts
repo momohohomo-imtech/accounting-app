@@ -114,7 +114,9 @@ export function earlierSplitLabel(e: Pick<EarlierYearReceivable, "waiting" | "un
 // 요약이 같이 씀. 대시보드 수금 예정액과 같은 단위·상태(activeGroups — 진행중·공사 완료·완료 수금대기, 어미 + "타 프로젝트 귀속"
 // 하위가 한 단위, 자기 상태가 있는 하위는 따로)마다 수주예상액 − 받은 매출(0 아래로 안 내려감)을 더함. 그런 단위가 없으면(검토중·
 // 수금 완료·타 프로젝트 귀속 하위 하나만 등) null. billedByProject를 주면 입금 대기(계산서 발행 후 아직 다 못 받은 것)와 계산서
-// 미발행(수주예상액 − 발행한 계산서)으로 나눠 줌. quote = 그 단위들의 발주액 합(0이면 화면에서 "발주액 미입력").
+// 미발행(수주예상액 − 발행한 계산서)으로 나눠 줌 — 단위마다 입금 대기는 그 단위 남은 금액까지라 둘의 합 = 남은 금액(12/31 — 예전엔 계산서를
+// 수주예상액보다 더 끊으면 입금 대기가 남은 금액보다 커서 합이 안 맞았음), 넘는 만큼은 overBilled(계산서 초과 — 안내만, 숫자는 그대로).
+// quote = 그 단위들의 발주액 합(0이면 화면에서 "발주액 미입력").
 export function receivableOf(
   projects: OutlookProject[],
   agencyByProject: Map<string, number>,
@@ -126,17 +128,47 @@ export function receivableOf(
   let amount = 0;
   let waiting = 0;
   let unbilled = 0;
+  let overBilled = 0;
   for (const u of units) {
     const agency = sumByProject(u.members, agencyByProject);
     const received = sumByProject(u.members, receivedByProject);
-    amount += remainingReceivable(u.quote, agency, received);
+    const left = remainingReceivable(u.quote, agency, received);
+    amount += left;
     if (billedByProject) {
       const billed = sumByProject(u.members, billedByProject);
-      waiting += billed - received;
-      unbilled += Math.max(0, u.quote - agency - billed);
+      const unitWaiting = Math.min(left, Math.max(0, billed - received));
+      waiting += unitWaiting;
+      unbilled += left - unitWaiting;
+      overBilled += overBilledAmount(u.quote, agency, billed);
     }
   }
-  return { amount, waiting, unbilled, count: units.length, quote: units.reduce((s, u) => s + u.quote, 0) };
+  return { amount, waiting, unbilled, overBilled, count: units.length, quote: units.reduce((s, u) => s + u.quote, 0) };
+}
+
+// ── 계산서 초과(12/31 사용자 결정 "안내만 띄우기") ──
+// 끊은 매출 계산서(공급가액 — 외상 미정산 포함)가 수주예상액(발주액 − 대행구매)보다 많은 단위. 남은 금액(receivableOf)·수금 예정액은 수주예상액
+// 기준이라 그 차액(발주액을 안 고친 추가 공사 계산서 등)은 안 들어감 — 숫자는 그대로 두고 "발주액 확인" 안내만(프로젝트 보고서·통합 보고서·
+// 프로젝트 목록·대시보드 확인 사항). receivableOf와 같은 단위·상태(진행중·공사 완료·완료 수금대기), 발주액이 없는 단위("발주액 미입력")는 뺌.
+// 계산서를 줄마다 부가세로 나누며 생기는 1원 안팎 반올림 차이는 안내하지 않음(OVER_BILLED_MIN 이상만).
+export const OVER_BILLED_MIN = 1_000;
+
+/** 단위 하나의 계산서 초과 금액 = 끊은 계산서 − 수주예상액(발주액 없음·OVER_BILLED_MIN 미만이면 0) */
+export function overBilledAmount(quote: number, agency: number, billed: number) {
+  if (quote <= 0) return 0;
+  const over = billed - (quote - agency);
+  return over >= OVER_BILLED_MIN ? over : 0;
+}
+
+/** 계산서 초과 단위 목록 — lead = 단위 대표(어미 단위면 어미 — 그 프로젝트 보고서가 단위 합산), label = "이름 외 N건" */
+export function overBilledUnits<P extends OutlookProject>(
+  projects: P[],
+  agencyByProject: Map<string, number>,
+  billedByProject: Map<string, number>
+) {
+  return activeGroups(projects, RECEIVABLE_STATUSES).flatMap((u) => {
+    const amount = overBilledAmount(u.quote, sumByProject(u.members, agencyByProject), sumByProject(u.members, billedByProject));
+    return amount > 0 ? [{ lead: u.members[0], label: u.label, amount }] : [];
+  });
 }
 
 // 프로젝트 보고서 "받은 돈 내역" — 보고서에 합친 프로젝트들의 매출 계산서(선급금·중도금·잔금·기성금)마다 받은 상태.

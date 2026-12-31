@@ -40,6 +40,7 @@ import { groupProjectProfit } from "@/lib/projectProfit";
 import {
   billedSalesByProject,
   earlierSplitLabel,
+  overBilledUnits,
   earlierYearLabel,
   earlierYearReceivables,
   expectedReceivableByStatus,
@@ -629,6 +630,12 @@ async function ProjectListSection({
       ? earlierYearReceivables(carriedRows, agencyByProject, receivedByProject, billedSalesByProject(projectTxRows))
       : null;
   const carriedSplit = carriedReceivable ? earlierSplitLabel(carriedReceivable) : "";
+  // 계산서 초과(12/31 사용자 결정 "안내만") — 목록에 보이는(필터에 걸린 대표) 단위 중 끊은 계산서가 수주예상액보다 많은 것. 미수 금액·합계는
+  // 그대로(수주예상액 기준), 차액만 알림 — 이름을 누르면 그 단위 보고서(어미면 합산 보고서).
+  const overBilledList = overBilledUnits(tableRows, agencyByProject, billedSalesByProject(projectTxRows)).filter(
+    (u) => u.lead.inFilter
+  );
+  const OVER_BILLED_SHOWN = 5;
   // 공사완료 예상 미수액 — 완료 수금대기(귀속 하위는 어미 상태)의 미수 금액(예전엔 받은 돈을 빼지 않은 수주예상액 합계였음).
   // 대시보드 "공사 완료 · 수금 대기"와 같은 계산.
   const awaitingReceivable = expectedReceivableByStatus(
@@ -775,6 +782,26 @@ async function ProjectListSection({
               {carriedPrepaidCount > 0 && (
                 <span className="text-amber-800"> · 선지급 공사 {carriedPrepaidCount}건은 표에만(금액 미포함)</span>
               )}
+            </p>
+          )}
+          {overBilledList.length > 0 && (
+            <p className="mt-2 break-words rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              <span className="font-semibold">계산서 초과 {overBilledList.length}건</span>
+              <span className="text-amber-800"> (끊은 계산서가 수주예상액보다 많음 — 차액은 미수 금액에 미포함, 발주액 확인)</span>
+              {" — "}
+              {overBilledList.slice(0, OVER_BILLED_SHOWN).map((u, i) => (
+                <Fragment key={u.lead.id}>
+                  {i > 0 && " · "}
+                  <Link
+                    href={`${listHref}&report=${u.lead.id}`}
+                    scroll={false}
+                    className="underline decoration-amber-400 underline-offset-2"
+                  >
+                    {u.label} <span className="whitespace-nowrap">{formatWon(u.amount)} 많음</span>
+                  </Link>
+                </Fragment>
+              ))}
+              {overBilledList.length > OVER_BILLED_SHOWN && ` 외 ${overBilledList.length - OVER_BILLED_SHOWN}건`}
             </p>
           )}
         </div>
