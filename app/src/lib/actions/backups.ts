@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { decodeBackupFile, runBackup } from "@/lib/backup";
 import { restoreFromBackup } from "@/lib/restore";
+import { getCurrentRole } from "@/lib/currentRole";
 
 // signedUrl — 백업 화면이 PC의 정한 폴더에 바로 저장할 때 파일을 받는 주소(10분, 못 만들면 null — 저장소 백업은 그대로 완료).
 export async function createManualBackup(): Promise<{ error?: string; fileName?: string; signedUrl?: string | null }> {
@@ -45,6 +46,8 @@ export async function restoreBackup(formData: FormData): Promise<{ error?: strin
     return { error: "확인 문구가 일치하지 않습니다." };
   }
   if (!fileName) return { error: "파일을 찾을 수 없습니다." };
+  // 복원은 관리자만(12/31 사용자 결정, DB는 120 SQL의 restore_require_role) — 직원이면 복원 직전 백업도 만들지 않고 바로 거절.
+  if ((await getCurrentRole()) !== "admin") return { error: "복원은 관리자 계정만 할 수 있습니다." };
 
   const supabase = await createClient();
   try {

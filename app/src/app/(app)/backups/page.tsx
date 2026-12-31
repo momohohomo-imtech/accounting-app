@@ -269,7 +269,7 @@ export default async function BackupsPage() {
             실행 필요인 번호는 Supabase → SQL Editor에서 그 번호의 SQL 파일 내용을 붙여 넣고 Run(작은 번호부터 차례로). 확인은 표·칸이
             있는지만 읽어 봅니다. 084(조회 전용 계정)·091(견적·발주 번호 — 097에 다시 들어 있음)·107(조회 전용 계정의 공사 메모 읽기)·109(보안
             보완 — 새 계정 기본 권한 없음 등)·114(세무사 계정의 세무사 열람 예상 매출 — 대행구매 합계 함수)·115(세무사
-            계정의 은행 거래내역 읽기 — 실행하면 세무사 메뉴에 은행이 보임)는 표·칸이 없어 여기서 확인할 수
+            계정의 은행 거래내역 읽기 — 실행하면 세무사 메뉴에 은행이 보임)·120(복원은 관리자만)은 표·칸이 없어 여기서 확인할 수
             없습니다.
           </p>
           <SqlStatusTable rows={sqlRows} />
@@ -297,8 +297,11 @@ export default async function BackupsPage() {
           복원 직전 백업은 지우지 않음). 새 백업은 압축 파일(.json.gz)로 저장됩니다 — 복원은 그대로 되고, 내려받은 파일은 반디집·
           7-Zip 등으로 풀면 JSON입니다.
         </p>
+        {!isAdmin && (
+          <p className="mb-3 text-xs text-slate-500">복구(복원)는 관리자 계정만 할 수 있습니다 — 백업 만들기·내려받기는 그대로 됩니다.</p>
+        )}
         <div className="overflow-x-auto">
-          <BackupsTable backups={withLinks} />
+          <BackupsTable backups={withLinks} canRestore={isAdmin} />
         </div>
       </CollapsibleSection>
 

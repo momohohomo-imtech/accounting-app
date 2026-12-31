@@ -8,7 +8,13 @@ import { fetchAllRowsIn } from "@/lib/supabaseFetchAll";
 import { purchaseCostOf } from "@/lib/vatBasis";
 import { resolveCategoryColor } from "@/lib/categoryColor";
 import { unsettledCreditPurchase } from "@/lib/projectProfit";
-import { billedSalesByProject, projectReceipts, receivableOf, receivedSalesByProject } from "@/lib/expectedReceivable";
+import {
+  billedSalesByProject,
+  overBilledUnits,
+  projectReceipts,
+  receivableOf,
+  receivedSalesByProject,
+} from "@/lib/expectedReceivable";
 import { listTotals, listUnits, unitAmounts } from "@/lib/projectListTotals";
 import {
   formatHeadcount,
@@ -203,6 +209,9 @@ export async function ProjectsCombinedReport({
       unbilled += r.unbilled;
     }
   }
+  // 계산서 초과(12/31 사용자 결정 "안내만") — 끊은 계산서가 수주예상액보다 많은 단위(그 차액은 남은 금액에 안 들어감).
+  const overBilled = overBilledUnits(projects, agencyByProject, billedByProject);
+  const overBilledTotal = overBilled.reduce((s, u) => s + u.amount, 0);
   const receipts = projectReceipts(salesRowsRaw, creditPayments, totals.quote, totals.agency);
 
   const labelOf = (p: CombinedReportProject) => (p.project_code ? `${p.project_code} ${p.name}` : p.name);
@@ -462,6 +471,11 @@ export async function ProjectsCombinedReport({
               <p className={note}>
                 입금 대기 {formatWon(waiting)} · 계산서 미발행 {formatWon(unbilled)}
               </p>
+              {overBilled.length > 0 && (
+                <p className={`${note} font-semibold text-amber-700`}>
+                  계산서 초과 {overBilled.length}건 {formatWon(overBilledTotal)} — 발주액 확인(차액은 남은 금액에 미포함)
+                </p>
+              )}
             </div>
           </div>
 

@@ -11,6 +11,9 @@ import {
   receivableOf,
   receivedSalesByProject,
   remainingReceivable,
+  OVER_BILLED_MIN,
+  overBilledAmount,
+  overBilledUnits,
 } from "@/lib/expectedReceivable";
 import type { CreditPayment } from "@/lib/types";
 
@@ -153,6 +156,7 @@ test("프로젝트 받은 돈: 계산서마다 입금 상태, 미수 금액은 �
     amount: 3_000_000,
     waiting: 2_000_000,
     unbilled: 1_000_000,
+    overBilled: 0,
     count: 1,
     quote: 10_000_000,
   });
@@ -160,7 +164,7 @@ test("프로젝트 받은 돈: 계산서마다 입금 상태, 미수 금액은 �
   assert.equal(expectedReceivableByStatus(project, ["ongoing"], agency, received)[0].amount, 3_000_000);
 });
 
-test("미수 금액: 입금 전 외상은 입금 대기, 발주액보다 더 끊어도 0 아래로 안 내려감", () => {
+test("미수 금액: 입금 전 외상은 입금 대기, 발주액보다 더 끊어도 0 아래로 안 내려감 — 입금 대기는 남은 금액까지, 넘는 만큼은 계산서 초과", () => {
   const rows = [{ ...sale("only", "P", 12_100_000, "credit"), trans_date: "2026-10-01" }];
   const r = projectReceipts(rows, [], 10_000_000, 0);
   assert.equal(r.lines[0].status, "waiting");
@@ -173,7 +177,57 @@ test("미수 금액: 입금 전 외상은 입금 대기, 발주액보다 더 끊
     receivedSalesByProject(rows, []),
     billedSalesByProject(rows)
   );
-  assert.deepEqual(m, { amount: 10_000_000, waiting: 11_000_000, unbilled: 0, count: 1, quote: 10_000_000 });
+  // 예전엔 입금 대기 1,100만(> 남은 금액 1,000만)이라 나눔의 합이 안 맞았음 — 이제 입금 대기 + 미발행 = 남은 금액, 100만은 계산서 초과
+  assert.deepEqual(m, { amount: 10_000_000, waiting: 10_000_000, unbilled: 0, overBilled: 1_000_000, count: 1, quote: 10_000_000 });
+});
+
+test("계산서 초과: 남은 금액은 그대로(수주예상액 − 받은 돈), 입금 대기·미발행의 합 = 남은 금액, 초과 금액은 따로", () => {
+  // 가짜: 발주액 1억(대행구매 없음), 계산서 1억 2천 끊고 5천만 받음 → 남은 금액 5천만(예전과 같음), 입금 대기 5천만, 계산서 초과 2천만
+  const rows = [
+    sale("a", "P", 55_000_000),
+    { ...sale("b", "P", 77_000_000, "credit") },
+  ];
+  const project = [{ id: "P", status: "ongoing", quote_amount: 100_000_000 }];
+  const m = receivableOf(project, new Map(), receivedSalesByProject(rows, []), billedSalesByProject(rows));
+  assert.deepEqual(m, { amount: 50_000_000, waiting: 50_000_000, unbilled: 0, overBilled: 20_000_000, count: 1, quote: 100_000_000 });
+  assert.equal(m!.waiting + m!.unbilled, m!.amount);
+  // 다 받았는데 계산서가 더 많으면 남은 금액 0 — 나눔도 0, 초과만 안내
+  const paid = receivableOf(project, new Map(), new Map([["P", 110_000_000]]), new Map([["P", 120_000_000]]));
+  assert.deepEqual(paid, { amount: 0, waiting: 0, unbilled: 0, overBilled: 20_000_000, count: 1, quote: 100_000_000 });
+  // 대행구매를 뺀 수주예상액과 비교
+  assert.equal(overBilledAmount(100_000_000, 10_000_000, 95_000_000), 5_000_000);
+  assert.equal(overBilledAmount(100_000_000, 10_000_000, 90_000_000), 0);
+  // 반올림(1원 안팎) 차이는 안내 안 함, 발주액 없음("발주액 미입력")도 뺌
+  assert.equal(overBilledAmount(100_000_000, 0, 100_000_002), 0);
+  assert.equal(overBilledAmount(100_000_000, 0, 100_000_000 + OVER_BILLED_MIN), OVER_BILLED_MIN);
+  assert.equal(overBilledAmount(0, 0, 5_000_000), 0);
+});
+
+test("계산서 초과 단위: 수금 예정액과 같은 단위(어미 + 귀속 하위 합)·상태, 대표는 어미", () => {
+  const projects = [
+    { id: "P", name: "가짜 어미", status: "ongoing", quote_amount: 10_000_000 },
+    { id: "M", name: "가짜 귀속", status: "merged", quote_amount: 2_000_000, parent_project_id: "P" },
+    { id: "Q", name: "가짜 다른", status: "done", quote_amount: 5_000_000 },
+    { id: "C", name: "가짜 수금 완료", status: "collected", quote_amount: 1_000_000 },
+    { id: "V", name: "가짜 선지급", status: "prepaid", quote_amount: 1_000_000 },
+  ];
+  // 묶음 수주예상액 1,200만 − 대행구매 100만 = 1,100만, 계산서 어미 900만 + 귀속 300만 = 1,200만 → 100만 초과
+  // Q는 딱 맞음, 수금 완료·선지급 공사는 수금 예정액 밖이라 안 셈
+  const agency = new Map([["M", 1_000_000]]);
+  const billed = new Map([
+    ["P", 9_000_000],
+    ["M", 3_000_000],
+    ["Q", 5_000_000],
+    ["C", 9_000_000],
+    ["V", 9_000_000],
+  ]);
+  const units = overBilledUnits(projects, agency, billed);
+  assert.deepEqual(
+    units.map((u) => ({ id: u.lead.id, label: u.label, amount: u.amount })),
+    [{ id: "P", label: "가짜 어미 외\u00a01건", amount: 1_000_000 }]
+  );
+  // receivableOf의 overBilled와 같은 합
+  assert.equal(receivableOf(projects, agency, new Map(), billed)?.overBilled, 1_000_000);
 });
 
 test("미수 금액: 검토중·수금 완료·귀속 하위 하나만이면 없음(null), 묶음은 대시보드처럼 단위마다 더함", () => {
