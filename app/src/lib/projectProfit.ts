@@ -3,7 +3,7 @@ import { isLedgerVisible, transactionTotal } from "@/lib/credit";
 import { purchaseCostOf, salesSupplyOf, type VatBasisRow } from "@/lib/vatBasis";
 import { one } from "@/lib/relations";
 import { PAYROLL_CATEGORY_NAME } from "@/lib/vatExempt";
-import { PROJECT_STATUS_AWAITING_PAYMENT, PROJECT_STATUS_MERGED, PROJECT_STATUS_REVIEW } from "@/lib/projectStatus";
+import { PROJECT_STATUS_AWAITING_PAYMENT, PROJECT_STATUS_MERGED, PROJECT_STATUS_PREPAID, PROJECT_STATUS_REVIEW } from "@/lib/projectStatus";
 import { fixedRowRouter, type FixedCostRow } from "@/lib/fixedExpense";
 
 type ProjectAmountRow = { id: string; quote_amount: number | null };
@@ -136,9 +136,10 @@ export function activeGroups<P extends OutlookProject>(projects: P[], statuses: 
   });
 }
 
-// 세금계산서를 아직 다 안 끊었을 수 있는 "미발행" 묶음 — 진행중·공사 완료·완료 수금대기(귀속 하위는 어미 상태)이고 발주액
-// 합계가 있는(0원·검토중 제외) 것. 하반기 예상 이익과 1월 부가세 미발행 예상분이 같은 대상을 쓴다.
-const UNBILLED_STATUSES = ["ongoing", "done", PROJECT_STATUS_AWAITING_PAYMENT];
+// 세금계산서를 아직 다 안 끊었을 수 있는 "미발행" 묶음 — 진행중·선지급 공사·공사 완료·완료 수금대기(귀속 하위는 어미 상태)이고 발주액
+// 합계가 있는(0원·검토중 제외) 것. 하반기 예상 이익과 1월 부가세 미발행 예상분이 같은 대상을 쓴다. 선지급 공사는 수금 예정액
+// (RECEIVABLE_STATUSES)에는 안 넣지만 계산서는 다 안 끊었을 수 있어 여기엔 넣음(12/31 사용자 결정).
+export const UNBILLED_STATUSES = ["ongoing", PROJECT_STATUS_PREPAID, "done", PROJECT_STATUS_AWAITING_PAYMENT];
 function unbilledGroups(projects: OutlookProject[]) {
   return activeGroups(projects, UNBILLED_STATUSES).filter((g) => g.quote > 0);
 }

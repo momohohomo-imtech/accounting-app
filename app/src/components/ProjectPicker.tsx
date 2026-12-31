@@ -1,5 +1,6 @@
 "use client";
 
+import { isUnderConstruction } from "@/lib/projectStatus";
 import { useMemo, useState } from "react";
 import { fieldClass, inlineFieldClass, labelClass } from "@/components/ui/field";
 import { compareProjectCodeDesc } from "@/lib/projectCode";
@@ -37,7 +38,7 @@ export function ProjectPicker({
   // 수정 화면 등에서 이미 선택된 프로젝트가 "진행중"이 아니면(완료/검토중 등) 기본 드롭다운에
   // 안 나와서 공란처럼 보였음 — 마운트 시 현재 값에 맞춰 완료 프로젝트 검색 상태를 미리 채워둠.
   const initialProject = useMemo(() => projects.find((p) => p.id === value), []); // eslint-disable-line react-hooks/exhaustive-deps
-  const initialIsCompleted = Boolean(initialProject && initialProject.status !== "ongoing");
+  const initialIsCompleted = Boolean(initialProject && !isUnderConstruction(initialProject.status));
 
   const [showCompleted, setShowCompleted] = useState(initialIsCompleted);
   const [year, setYear] = useState(initialIsCompleted ? String(initialProject!.year) : "");
@@ -48,7 +49,7 @@ export function ProjectPicker({
   const ongoingBySite = useMemo(() => {
     const groups = new Map<string, ProjectOption[]>();
     for (const p of projects) {
-      if (p.status !== "ongoing") continue;
+      if (!isUnderConstruction(p.status)) continue;
       const arr = groups.get(p.site_id) ?? [];
       arr.push(p);
       groups.set(p.site_id, arr);
@@ -56,7 +57,7 @@ export function ProjectPicker({
     return groups;
   }, [projects]);
 
-  const completedProjects = useMemo(() => projects.filter((p) => p.status !== "ongoing"), [projects]);
+  const completedProjects = useMemo(() => projects.filter((p) => !isUnderConstruction(p.status)), [projects]);
   const years = useMemo(
     () => Array.from(new Set(completedProjects.map((p) => p.year))).sort((a, b) => b - a),
     [completedProjects]

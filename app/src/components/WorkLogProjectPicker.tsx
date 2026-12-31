@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { ModalPortal } from "@/components/ModalPortal";
 import { Button } from "@/components/ui/Button";
 import { fieldClass } from "@/components/ui/field";
-import { projectStatusLabel } from "@/lib/projectStatus";
+import { isUnderConstruction, projectStatusLabel } from "@/lib/projectStatus";
 import { useEscapeKey } from "@/lib/useEscapeKey";
 import type { WorkLogProjectOption } from "@/components/WorkLogRowInput";
 
@@ -30,7 +30,7 @@ export function WorkLogProjectPicker({
   useEscapeKey(open, () => setOpen(false));
   const selected = projects.find((p) => p.id === value);
   // 이미 완료 프로젝트가 선택돼 있으면 다시 열었을 때도 목록에 계속 보이도록 기본값을 맞춤.
-  const [showCompleted, setShowCompleted] = useState(Boolean(selected && selected.status !== "ongoing"));
+  const [showCompleted, setShowCompleted] = useState(Boolean(selected && !isUnderConstruction(selected.status)));
 
   const years = useMemo(() => Array.from(new Set(projects.map((p) => p.year))).sort((a, b) => b - a), [projects]);
 
@@ -39,7 +39,7 @@ export function WorkLogProjectPicker({
   const listForYear = useMemo(
     () =>
       [...projects]
-        .filter((p) => p.year === year && (showCompleted || p.status === "ongoing"))
+        .filter((p) => p.year === year && (showCompleted || isUnderConstruction(p.status)))
         .sort((a, b) => projectNumber(b.project_code) - projectNumber(a.project_code)),
     [projects, year, showCompleted]
   );

@@ -2,6 +2,7 @@ import type { createClient } from "@/lib/supabase/server";
 import { fetchAllRows, fetchAllRowsIn } from "@/lib/supabaseFetchAll";
 import type { OutlookTx } from "@/lib/projectProfit";
 import { RECEIVABLE_STATUSES } from "@/lib/expectedReceivable";
+import { UNBILLED_STATUSES } from "@/lib/projectProfit";
 import { PROJECT_STATUS_MERGED } from "@/lib/projectStatus";
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
@@ -83,7 +84,8 @@ export async function loadEarlierOpenProjects(supabase: Supabase, year: number) 
       .from("projects")
       .select(EARLIER_COLUMNS)
       .lt("year", year)
-      .in("status", [...RECEIVABLE_STATUSES])
+      // 선지급 공사는 수금 예정액엔 없지만 1~5월 "지난해 연말 점검"(미발행)엔 들어가서 둘을 합쳐 읽음
+      .in("status", [...new Set<string>([...RECEIVABLE_STATUSES, ...UNBILLED_STATUSES])])
       .order("id", { ascending: true })
       .range(from, to)
   );

@@ -38,6 +38,7 @@ function cellColorClass(row: Row, f: FieldConfig): string | undefined {
     if (color === "red") return "text-red-600";
     if (color === "blue") return "text-blue-600";
     if (color === "green") return "text-green-600";
+    if (color === "orange") return "text-orange-600";
   }
   return undefined;
 }

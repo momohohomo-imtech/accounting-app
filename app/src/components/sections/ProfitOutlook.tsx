@@ -1,3 +1,4 @@
+import { isUnderConstruction } from "@/lib/projectStatus";
 import { createClient } from "@/lib/supabase/server";
 import { formatWon, moneyClass } from "@/lib/format";
 import { taxEstimate } from "@/lib/tax";
@@ -70,7 +71,7 @@ export async function loadProfitOutlook(
     profitEstimate: estimate.profit,
     profitTax,
     // 추가 매출·매입이 더 생길 수 있는 건 아직 공사 중인 프로젝트뿐(검토중은 계산에 안 넣음).
-    hasIncompleteProjects: yearProjects.some((p) => p.status === "ongoing"),
+    hasIncompleteProjects: yearProjects.some((p) => isUnderConstruction(p.status)),
     half1Profit: half1Profit != null ? Number(half1Profit) : null,
     ...h2,
     combinedProfit,
