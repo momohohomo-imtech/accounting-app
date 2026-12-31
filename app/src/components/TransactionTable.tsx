@@ -379,7 +379,7 @@ export function TransactionTable({
   function checkboxCell(ids: string[]) {
     if (readOnly) return null;
     return (
-      <Td className="pr-2">
+      <Td className="pr-2 print:hidden">
         <input
           type="checkbox"
           checked={ids.every((id) => selected.has(id))}
@@ -395,7 +395,7 @@ export function TransactionTable({
   function actionsCell(editId: string, confirmKey: string, ids: string[], edit?: ReactNode) {
     if (readOnly) return null;
     return (
-      <Td className="text-right">
+      <Td className="text-right print:hidden">
         <div className="flex justify-end gap-2">
           {edit === undefined ? (
             <LinkButton href={editHrefFor(editId)} variant="secondary" size="xs">
@@ -674,11 +674,13 @@ export function TransactionTable({
       {bulkError && <p className="text-sm text-red-600 print:hidden">{bulkError}</p>}
 
       {/* xl:min-w-0 — 휴대폰·좁은 화면은 칸을 안 우겨넣고 옆으로 넘기지만(1020px), 가로 1280 노트북에선 상자(약 930px)보다
-          조금 넓어서 맨 오른쪽 수정·삭제가 가려졌음 → 1280부터는 상자 폭에 맞춰 긴 글자를 줄바꿈 */}
-      <Table stickyHeader className={cx("sticky-col-table xl:min-w-0", showMemo ? (tripReady ? "min-w-[1160px]" : "min-w-[1100px]") : tripReady ? "min-w-[1080px]" : "min-w-[1020px]")}>
+          조금 넓어서 맨 오른쪽 수정·삭제가 가려졌음 → 1280부터는 상자 폭에 맞춰 긴 글자를 줄바꿈.
+          print:min-w-0 — A4 인쇄 폭(약 718px)도 휴대폰 폭이라 최소 폭이 걸려 금액·세금계산서 칸이 종이 밖으로 잘렸음(12/31 심층 점검,
+          본문이 overflow-x-clip) → 인쇄는 종이 폭에 맞춰 줄바꿈(글자 작게·칸 사이 좁게). 체크칸·관리 칸은 인쇄에서 뺌 */}
+      <Table stickyHeader className={cx("sticky-col-table xl:min-w-0 print:min-w-0 print:text-xs print:[&_td]:pr-2 print:[&_th]:pr-2", showMemo ? (tripReady ? "min-w-[1160px]" : "min-w-[1100px]") : tripReady ? "min-w-[1080px]" : "min-w-[1020px]")}>
         <THead>
           {!readOnly && (
-            <th className="w-8 pb-2 pr-2">
+            <th className="w-8 pb-2 pr-2 print:hidden">
               <input
                 type="checkbox"
                 checked={selected.size > 0 && selected.size === transactions.length}
@@ -711,7 +713,7 @@ export function TransactionTable({
               </button>
             </th>
           ))}
-          {!readOnly && <th className="pb-2 text-right font-medium">관리</th>}
+          {!readOnly && <th className="pb-2 text-right font-medium print:hidden">관리</th>}
         </THead>
         <tbody>
           {sorted.map((item) => {

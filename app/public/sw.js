@@ -11,6 +11,18 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(self.clients.claim());
 });
 
+// 이 앱 안 주소만(12/31 심층 점검) — "/"로 시작해도 "//다른곳"·"/\\다른곳"처럼 브라우저가 다른 사이트로 읽는 주소는 대시보드로.
+// 보내는 쪽(lib/push.ts의 preparePushMessage)도 정해 둔 화면만 보내지만, 받는 쪽에서 한 번 더 막음.
+function appUrl(u) {
+  if (typeof u !== "string" || !u.startsWith("/")) return "/dashboard";
+  try {
+    const r = new URL(u, self.location.origin);
+    return r.origin === self.location.origin ? r.pathname + r.search + r.hash : "/dashboard";
+  } catch {
+    return "/dashboard";
+  }
+}
+
 // 푸시 알림 — 보내는 쪽이 {"title","body","url"} 모양 JSON을 보냄(url은 이 앱 안 주소만)
 self.addEventListener("push", (event) => {
   let data = {};
@@ -20,7 +32,7 @@ self.addEventListener("push", (event) => {
     data = { body: event.data ? event.data.text() : "" };
   }
   const title = typeof data.title === "string" && data.title ? data.title : "IM테크 회계";
-  const url = typeof data.url === "string" && data.url.startsWith("/") && !data.url.startsWith("//") ? data.url : "/dashboard";
+  const url = appUrl(data.url);
   event.waitUntil(
     self.registration.showNotification(title, {
       body: typeof data.body === "string" ? data.body : "",
@@ -35,7 +47,7 @@ self.addEventListener("push", (event) => {
 // 알림을 누르면 열린 앱 창이 있으면 그 창을 그 주소로, 없으면 새로 엶
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const url = new URL(event.notification.data?.url || "/dashboard", self.location.origin).href;
+  const url = new URL(appUrl(event.notification.data?.url), self.location.origin).href;
   event.waitUntil(
     (async () => {
       const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });

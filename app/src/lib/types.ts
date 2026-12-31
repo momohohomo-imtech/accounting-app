@@ -30,7 +30,8 @@ export type Project = {
   parent_project_id: string | null;
   name: string;
   project_code: string | null;
-  status: "review" | "ongoing" | "done" | "merged" | "etc";
+  // 상태 값 목록은 lib/projectStatus.ts의 PROJECT_STATUS_OPTIONS(12/31 심층 점검 — 예전 목록엔 선지급·수금대기·수금 완료가 빠져 있었음)
+  status: "review" | "ongoing" | "prepaid" | "done" | "done_awaiting_payment" | "collected" | "merged" | "etc";
   is_service: boolean;
   start_date: string | null;
   end_date: string | null;

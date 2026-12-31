@@ -171,6 +171,9 @@
   - **인쇄 주의:** A4 인쇄 폭(약 718px)도 `md`(768px) 미만이라 `max-md:` 등 휴대폰용
     클래스가 인쇄에도 적용됨 — 인쇄되는 칸에는 `print:max-w-none print:whitespace-normal
     print:overflow-visible`처럼 되돌리고, CSS로 쓸 때는 `@media screen and (...)`로 한정할 것.
+    휴대폰용 표 최소 폭(`min-w-[…]`·`EntityTable`의 칸 수 × 105px)도 인쇄에 걸려, 본문(`overflow-x-clip`) 밖으로 나간 오른쪽 칸이
+    종이에서 잘림 — 인쇄되는 표는 `print:min-w-0`(+ 필요하면 `print:text-xs print:[&_td]:pr-2 print:[&_th]:pr-2`), 체크칸·관리 칸은
+    머리글·칸 모두 `print:hidden`(12/31 심층 점검 — 매입매출장·프로젝트 목록 인쇄에서 금액 칸이 잘렸음).
     이름 붙인 페이지(`@page 이름` + `page:`)는 크기·여백이 같아도 크롬이 장을 끊어 빈 장이 생기므로 쓰지 말 것(동희
     반입반출증·견적서 쪽 번호에서 실제로 발생) — 한 화면에만 필요한 `@page` 규칙은 그 컴포넌트 안 `<style>`로(`QuotePrintView`).
     `usePrintFitToPage`(한 장에 맞춰 자동 축소)는 그 양식만 270mm에 맞추므로, 감싼 팝업 카드는 인쇄 때 안쪽 여백을 뺄 것
@@ -205,7 +208,7 @@
   ```
   카테고리·결제수단·계좌처럼 몇십 행에서 늘지 않는 설정 목록이나, `.eq("id", …)`·
   `.maybeSingle()`처럼 결과가 정해진 조회는 그냥 조회해도 됨(직접 입력 거래처명 자동완성 `fetchAllRawClientNames`는 최근 3년만 —
-  해마다 읽는 양이 끝없이 늘지 않게). 해마다 늘어나는 선택 목록(거래처·연도 무관 프로젝트·현장·메모)은
+  해마다 읽는 양이 끝없이 늘지 않게). 해마다 늘어나는 선택 목록(거래처·연도 무관 프로젝트·현장·메모·근무중 일용직)은
   `fetchAllData`(기존 `{ data }` 모양 그대로) — 이름순처럼 겹칠 수 있는 정렬이면 끝에 `.order("id")`를 붙일 것.
   `.in("칸", 목록)`에 그 해 프로젝트 전부·외상 거래 전부처럼 수백 개가 될 수 있는 목록을 넣을 때는 `fetchAllRowsIn`(100개씩 나눠
   조회해 합침) — 목록이 요청 주소에 그대로 들어가 너무 길면 요청이 거절돼 화면이 안 열림.
@@ -249,7 +252,7 @@
   일정·예상(`workSequence`)·모아 보기(`workSequenceOverview`)·연도·현장 필터(`workSequenceFilter`), 고정지출 달 평균(`fixedExpense`), 고정지출 자동 등록 결제일·이번 달 상태·은행 겹침(`recurringExpense`), 자동 백업 실행 기록(`autoBackupStatus`), 저장 호출 실패 안내·자동으로 다시 보내기(`actionError`), 연결 끊김에 두 번 저장 막기(`idempotentSave`), 엑셀 장 이름 다듬기(`sheetName` — 거래처 이름에 "/" 등이 있으면 엑셀 받기가 아무 말 없이 안 됐음, `xlsxExport`가 모든 장에), 엑셀 칸 너비(`xlsxColumnWidths` —
   한글은 2칸으로 셈, 표 위 한 칸짜리 제목·요약 줄은 너비에 안 세고 테두리 없음 — 예전엔 제목 때문에 첫 칸이 넓어지고 한글 칸은 옆 칸에 잘렸음), 매입매출 위 반기 세금계산서(`taxInvoiceSummary`), 거래처별 이전 품목(`clientItemHistory`), 세무사 열람·올해 예상 매입(`taxReview`)·세무사 계정 대행구매 합계(`projectTxLoad`), 사업 첫해(`businessYear`), 중간 업체 수수료(`intermediaryFee`), 공구명세서 이름 [ ] 메모(`toolNameNote`), 공구명세서 합쳐서 새로 작성(`toolChecklistMerge`), 화성 반입반출증 양식 자리·엑셀 칸·선(`hwaseongPermit`), 같은 날 순서·한 번에 넣는 줄의 등록 시각·넣은 순서 id(`entryOrder`), 매입매출 등록 여러 날짜(`multiDate`), 등록 품목 줄마다 프로젝트·카테고리·결제수단(`transactionLines`), 목록 기본 순서(`listOrder`),
   매입매출장 글자 검색(`ledgerSearch`), 은행 거래 검색·금액 낱말·연·월별 색인·주소(`bankSearch`), 찾은 글자 강조(`searchHighlight`), SQL 실행 상태(`sqlStatus`), 파일 저장 공간(`storageUsage`), 메모장 구분(`memoCategories`), 거래 일괄
-  변경 나눠 바꾸기(`bulkUpdate`)·일괄 변경 칸(`transactionBulkEdit`), 챙길 거래 창(`transactionWatch`)·수정 팝업 주소(`ledgerLinks`), 은행 → 장부 올리기·등록 취소 판단(`bankLedger`), 크론 비밀값 비교(`cronAuth`), 로그인 안내 문구(`loginError`), 일용직 사용내역서 소계 묶음·N일째·근로자별 묶음·엑셀(`dailyWorkerStatement`), 일용직 근로자 명단 엑셀·인쇄 칸(`dailyWorkerRoster`), 일용직 체류자격·만료일 색·목록 밖 값·날짜 확인(`dailyWorkerVisa`)·일괄 변경(`dailyWorkerBulkEdit`), 일용직 사용내역 고르기·사용내역 비교(`dailyWorkerCompare`), 할 일 달력 날짜·순서·순서 바꾸기·지난 일·대시보드 할 일 창·1순위 정렬·113 전(`todos`), 앱 시작 화면(`startPage`), 출장비 거르기·출장 묶음·합계·평균(`tripExpense`), 알림 보낼 내용·결과 문구·기기 이름(`push`), 아침 1순위 할 일 알림 고르기·글(`todoPush`), 반복 할 일 날짜·만들 몫·예정·고친 뒤·해 넘김·1순위 입력(`todoRules`)·한 번에 만들기·그날 맨 아래·112 전·1순위 반복(`todoRuleLoad`), 한국 날짜·1월 1일 새벽(`kstDate`)의 검사가
+  변경 나눠 바꾸기(`bulkUpdate`)·일괄 변경 칸(`transactionBulkEdit`), 챙길 거래 창(`transactionWatch`)·수정 팝업 주소(`ledgerLinks`), 은행 → 장부 올리기·등록 취소 판단(`bankLedger`), 크론 비밀값 비교(`cronAuth`), 로그인 안내 문구(`loginError`), 일용직 사용내역서 소계 묶음·N일째·근로자별 묶음·엑셀(`dailyWorkerStatement`), 일용직 근로자 명단 엑셀·인쇄 칸(`dailyWorkerRoster`), 일용직 체류자격·만료일 색·목록 밖 값·날짜 확인(`dailyWorkerVisa`)·일괄 변경(`dailyWorkerBulkEdit`), 일용직 사용내역 고르기·사용내역 비교(`dailyWorkerCompare`), 할 일 달력 날짜·순서·순서 바꾸기·지난 일·대시보드 할 일 창·1순위 정렬·113 전(`todos`), 앱 시작 화면(`startPage`), 출장비 거르기·출장 묶음·합계·평균(`tripExpense`), 알림 보낼 내용·결과 문구·기기 이름(`push`), 서비스 워커 알림 주소(`serviceWorker` — public/sw.js를 가짜 self로 실행), 아침 1순위 할 일 알림 고르기·글(`todoPush`), 반복 할 일 날짜·만들 몫·예정·고친 뒤·해 넘김·1순위 입력(`todoRules`)·한 번에 만들기·그날 맨 아래·112 전·1순위 반복(`todoRuleLoad`), 한국 날짜·1월 1일 새벽(`kstDate`)의 검사가
   `app/src/lib/__tests__/`에 있음. 별도 라이브러리 없이
   Node 내장 `node:test`로 .ts를 바로 실행(`app/scripts/test-hooks.mjs`가 `@/` 경로 연결).
   계산 함수를 새로 만들거나 화면 안에 있던 계산을 `lib/`로 옮기면 검사도 같이 추가할 것.
@@ -631,7 +634,7 @@
   `app/manifest.ts`(이름 "IM테크 회계", 주소창 없는 standalone, 시작 /start, 알림줄 색 파랑 #0e6eb8, 아이콘 `public/icons` 192·512·maskable + `app/apple-icon.png` — 12/12 사용자 요청
   "아이콘 흑백" → "녹색 계열도" → 녹색 2번안: 녹색 #15803d 바탕·흰 M·빨강 I(예전 로고에서 파랑만 녹색 — 로고 색 섞임을 풀어 새 색으로 다시 섞어
   만듦, 가장자리 부드러움 유지), 열 때 바탕도 같은 녹색. 브라우저 탭 아이콘·화면 안 로고는 예전 파랑 그대로), 아이폰은 `app/apple-icon.png` + 루트 레이아웃 `appleWebApp`·`viewport.themeColor`. 서비스 워커 `public/sw.js`(루트 레이아웃
-  `ServiceWorkerRegister`가 등록) — 설치 지원 + 푸시 알림을 받아 보여 주고 누르면 그 앱 주소 열기만, **화면·자료는 캐시하지 않음**(회계 숫자가 예전
+  `ServiceWorkerRegister`가 등록) — 설치 지원 + 푸시 알림을 받아 보여 주고 누르면 그 앱 주소 열기만(주소는 `appUrl`로 이 앱 안 주소만 — 검사 `serviceWorker.test.ts`), **화면·자료는 캐시하지 않음**(회계 숫자가 예전
   값으로 보이면 안 됨 — fetch 처리를 넣지 말 것). `manifest.webmanifest`·`sw.js`는 휴대폰이 로그인 쿠키 없이 읽어서 `proxy.ts` 거름에서 뺌(넣으면
   /login으로 돌려보내져 앱처럼 안 됨), `sw.js`는 `next.config.ts`에서 캐시 안 함·자기 출처 스크립트만.
   **시작 화면 고르기**(12/12 사용자 요청 "대시보드·매입매출·작업일지·할 일·프로젝트·은행 중 고르기", DB 변경 없음): 메뉴 도구 > "앱 설정"

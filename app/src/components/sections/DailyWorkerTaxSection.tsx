@@ -48,7 +48,10 @@ export async function DailyWorkerTaxSection({ year, month, view: viewParam }: { 
 
   const [{ data: offices }, { data: workers }, { data: sites }, { data: logs }, { data: firstLog }] = await Promise.all([
     supabase.from("daily_worker_offices").select("id, name").order("name"),
-    supabase.from("daily_workers").select("id, name, office_id, status, grade").eq("status", "active").order("name"),
+    // 근무중 근로자 고르기 목록 — 해마다 늘어나는 목록이라 1,000명에서 잘리지 않게 끝까지(이름이 같을 수 있어 id 순 덧붙임)
+    fetchAllData((from, to) =>
+      supabase.from("daily_workers").select("id, name, office_id, status, grade").eq("status", "active").order("name").order("id").range(from, to)
+    ),
     fetchAllData((from, to) => supabase.from("sites").select("id, name").order("name").order("id").range(from, to)),
     // 세무사 제출용 문서라 한 달 사용 기록이 1000건을 넘어도 빠지면 안 됨 — 끝까지 가져온다.
     fetchAllRows<UsageLogRow>((from, to) =>
