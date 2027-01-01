@@ -103,8 +103,8 @@ test("줄 거래처 칸: 등록 거래처 이름과 똑같으면 등록 거래�
   assert.equal(lineClientText({ client_id: "", client_name_raw: "가짜 직접" }, clients), "가짜 직접");
 });
 
-test("거래처 기본 품목·카테고리는 그 줄의 빈칸에만", () => {
-  assert.deepEqual(fillClientDefaults({ item_name: "", category_id: "" }, clients[0]), { item_name: "가짜 배관", category_id: "k1" });
+test("거래처 기본 품목은 그 줄의 빈칸에만(기본 카테고리는 카테고리 자동 선택이 — autoCategory.test.ts)", () => {
+  assert.deepEqual(fillClientDefaults({ item_name: "", category_id: "" }, clients[0]), { item_name: "가짜 배관", category_id: "" });
   assert.deepEqual(fillClientDefaults({ item_name: "가짜 적은 품목", category_id: "k9" }, clients[0]), { item_name: "가짜 적은 품목", category_id: "k9" });
   assert.deepEqual(fillClientDefaults({ item_name: "", category_id: "" }, clients[1]), { item_name: "", category_id: "" });
   assert.deepEqual(fillClientDefaults({ item_name: "", category_id: "" }, undefined), { item_name: "", category_id: "" });

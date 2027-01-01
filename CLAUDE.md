@@ -252,7 +252,7 @@
   해 잠금 불러오기(`yearLock`), 오래된 외상매출금(`receivableAging`), 이번 달 신고·납부 일정(`annualTasks`), 홈택스 세금계산서
   대조(`hometaxReconcile`), 프로젝트 번호 순서(`projectCode`), 프로젝트 목록 상태 체크 저장(`projectStatusFilter`), 팝업 ESC 순서(`escapeStack`), 팝업 닫기 기록(`popupNavigation`), 메모 저장 확인(`unsavedChanges` — 떠나는 링크 판단·뒤로가기 되돌리기), 메모 한 장 엑셀(`memoExport`), 공사 작업 순서
   일정·예상(`workSequence`)·모아 보기(`workSequenceOverview`)·연도·현장 필터(`workSequenceFilter`), 고정지출 달 평균(`fixedExpense`), 고정지출 자동 등록 결제일·이번 달 상태·은행 겹침(`recurringExpense`), 자동 백업 실행 기록(`autoBackupStatus`), 저장 호출 실패 안내·자동으로 다시 보내기(`actionError`), 연결 끊김에 두 번 저장 막기(`idempotentSave`), 엑셀 장 이름 다듬기(`sheetName` — 거래처 이름에 "/" 등이 있으면 엑셀 받기가 아무 말 없이 안 됐음, `xlsxExport`가 모든 장에), 엑셀 칸 너비(`xlsxColumnWidths` —
-  한글은 2칸으로 셈, 표 위 한 칸짜리 제목·요약 줄은 너비에 안 세고 테두리 없음 — 예전엔 제목 때문에 첫 칸이 넓어지고 한글 칸은 옆 칸에 잘렸음), 매입매출 위 반기 세금계산서(`taxInvoiceSummary`), 거래처별 이전 품목(`clientItemHistory`), 세무사 열람·올해 예상 매입(`taxReview`)·세무사 계정 대행구매 합계(`projectTxLoad`), 사업 첫해(`businessYear`), 중간 업체 수수료(`intermediaryFee`), 공구명세서 이름 [ ] 메모(`toolNameNote`), 공구명세서 합쳐서 새로 작성(`toolChecklistMerge`), 화성 반입반출증 양식 자리·엑셀 칸·선(`hwaseongPermit`), 같은 날 순서·한 번에 넣는 줄의 등록 시각·넣은 순서 id(`entryOrder`), 매입매출 등록 여러 날짜(`multiDate`), 등록 품목 줄마다 프로젝트·카테고리·결제수단(`transactionLines`), 목록 기본 순서(`listOrder`),
+  한글은 2칸으로 셈, 표 위 한 칸짜리 제목·요약 줄은 너비에 안 세고 테두리 없음 — 예전엔 제목 때문에 첫 칸이 넓어지고 한글 칸은 옆 칸에 잘렸음), 매입매출 위 반기 세금계산서(`taxInvoiceSummary`), 거래처별 이전 품목(`clientItemHistory`), 거래 등록 카테고리 자동 선택·빨간 바탕·줄 수 바뀔 때 표시 옮기기(`autoCategory`), 세무사 열람·올해 예상 매입(`taxReview`)·세무사 계정 대행구매 합계(`projectTxLoad`), 사업 첫해(`businessYear`), 중간 업체 수수료(`intermediaryFee`), 공구명세서 이름 [ ] 메모(`toolNameNote`), 공구명세서 합쳐서 새로 작성(`toolChecklistMerge`), 화성 반입반출증 양식 자리·엑셀 칸·선(`hwaseongPermit`), 같은 날 순서·한 번에 넣는 줄의 등록 시각·넣은 순서 id(`entryOrder`), 매입매출 등록 여러 날짜(`multiDate`), 등록 품목 줄마다 프로젝트·카테고리·결제수단(`transactionLines`), 목록 기본 순서(`listOrder`),
   매입매출장 글자 검색(`ledgerSearch`), 은행 거래 검색·금액 낱말·연·월별 색인·주소(`bankSearch`), 찾은 글자 강조(`searchHighlight`), SQL 실행 상태(`sqlStatus`), 파일 저장 공간(`storageUsage`), 메모장 구분(`memoCategories`), 거래 일괄
   변경 나눠 바꾸기(`bulkUpdate`)·일괄 변경 칸(`transactionBulkEdit`), 챙길 거래 창(`transactionWatch`)·수정 팝업 주소(`ledgerLinks`), 은행 → 장부 올리기·등록 취소 판단(`bankLedger`), 크론 비밀값 비교(`cronAuth`), 로그인 안내 문구(`loginError`), 일용직 사용내역서 소계 묶음·N일째·근로자별 묶음·엑셀(`dailyWorkerStatement`), 일용직 근로자 명단 엑셀·인쇄 칸(`dailyWorkerRoster`), 일용직 체류자격·만료일 색·목록 밖 값·날짜 확인(`dailyWorkerVisa`)·일괄 변경(`dailyWorkerBulkEdit`), 일용직 사용내역 고르기·사용내역 비교(`dailyWorkerCompare`), 할 일 달력 날짜·순서·순서 바꾸기·지난 일·대시보드 할 일 창·1순위 정렬·113 전(`todos`), 앱 시작 화면(`startPage`), 출장비 거르기·출장 묶음·합계·평균(`tripExpense`), 알림 보낼 내용·결과 문구·기기 이름(`push`), 서비스 워커 알림 주소(`serviceWorker` — public/sw.js를 가짜 self로 실행), 아침 1순위 할 일 알림 고르기·글(`todoPush`), 반복 할 일 날짜·만들 몫·예정·고친 뒤·해 넘김·1순위 입력(`todoRules`)·한 번에 만들기·그날 맨 아래·112 전·1순위 반복(`todoRuleLoad`), 한국 날짜·1월 1일 새벽(`kstDate`)의 검사가
   `app/src/lib/__tests__/`에 있음. 별도 라이브러리 없이
@@ -517,7 +517,7 @@
   한 묶음으로 옮김, 한쪽만 섞이지 않게), 저장할 줄 값은 `resolveLineCommons`(2줄 이상이면 숨은 위쪽 값은 안 씀 — 2줄 중 한 줄만 금액이 있어도 그
   줄 값). 줄 거래처 칸은 하나(휴대폰 폭 때문에): 등록 거래처 이름과 똑같이 치거나 고르면 등록 거래처, 아니면 직접 입력 이름(`clientPairFromText` —
   치는 중엔 빈칸 그대로, 벗어날 때 앞뒤 빈칸 정리·같은 이름이면 등록 거래처 `settleClientPair`), 손대지 않은 줄은 저장된 두 칸 그대로. 등록 거래처가
-  되면 그 줄 빈칸에만 거래처 기본 품목·카테고리(`fillClientDefaults` — 1줄일 때 위쪽 고르기는 예전 그대로 덮어씀). 예전 품목 골라 쓰기는 줄마다 그
+  되면 그 줄 빈칸에만 거래처 기본 품목(`fillClientDefaults` — 기본 카테고리는 아래 "카테고리 자동 선택"이). 예전 품목 골라 쓰기는 줄마다 그
   줄 거래처 것(거래처 열쇠 `clientHistoryKey`마다 한 번 불러 둠, 직접 입력 이름은 0.4초 쉬면). VAT 추가·세금계산서는 위쪽 공통 체크 그대로,
   비과세 카테고리 줄만 둘 다 끄고 저장(`lineTaxFlags` — 모든 줄이 비과세면 체크를 막고, 일부면 "비과세 줄은 빼고" 안내·그 줄에 한 줄 안내, 합계도
   줄마다). 외상이면 줄 결제수단도 막힘(위쪽과 같게). 영수증 여러 장은 장마다 읽은 카테고리·거래처 이름, 엑셀은 줄마다 거래처·카테고리·결제수단(빈
@@ -743,6 +743,13 @@
   있어 "(외상 미정산 포함)" 표시, 한 결제 묶음은 한 건, 세무사 계정도 보임). 거래 등록 품목칸은 고른 거래처(등록 거래처, 없으면 직접 입력한
   이름 그대로 — 두 글자부터)의 예전 품목만 골라 쓰기(`lib/actions/clientItemHistory.ts` 최근 3년·500줄 → `lib/clientItemHistory.ts` 같은 품목은
   한 줄·최근 순·"지난번 날짜·횟수·단가" 글자, 금액은 자동으로 안 넣음 — 거래처 기본 품목(`default_item_name`) 자동 채우기는 그대로).
+- **거래 등록 카테고리 자동 선택**(1/1 사용자 요청 "거래처 자유입력 시·선택 시 이전 카테고리를 기본 선택, 자동 지정 시 빨간 바탕으로 한눈에 — 자동으로 선택
+  처음만", 사용자 결정 "기본 카테고리 먼저" + "비어 있을 때만", DB 변경 없음): 거래처를 고르거나 자유 입력하면 빈 카테고리 칸에 등록 거래처의 기본 카테고리
+  (거래처 관리) → 없으면 그 거래처(직접 입력은 같은 이름)의 같은 구분 가장 최근 거래 카테고리(최근 3년, 카테고리 빈 거래는 건너뜀 — `loadClientItemHistory`가
+  예전 품목과 같이 읽음). 직접 고른 카테고리는 거래처를 바꿔도 안 바꿈(예전엔 등록 거래처 기본 카테고리가 덮어썼음), 자동으로 고른 칸만 빨간 바탕·흰 굵은
+  글씨(`style`) + 칸 아래 안내 글, 직접 바꾸면 보통 색, 거래처·구분이 바뀌면 자동 값만 새 거래처 것으로(지우면 뺌), 비과세면 VAT·세금계산서 끔, 화면을 열 때
+  (수정 화면 포함)는 안 바꿈. 위쪽 칸(1줄)·줄마다(2줄 이상) 같은 규칙, 줄 수가 바뀌면 표시도 카테고리를 따라감. 규칙은 `lib/autoCategory.ts`로만, 표시 값
+  (`cat_mark`·위쪽 표시 state)은 저장에 넣지 말 것(`values`에 넣으면 `saveSingle`이 폼 칸으로 보냄).
 
 - **작업일지의 "내용 이어받기"는 `lib/workLogSummary.ts`의 `resolveWorkLogTitles` 하나로만 정할 것.** 내용을 비운 줄은 같은
   현장·같은 프로젝트의 앞 내용 → 없으면 프로젝트 이름 → 프로젝트도 없으면 그 현장의 앞 내용. 작업일지를 날짜·내용별로 세는
