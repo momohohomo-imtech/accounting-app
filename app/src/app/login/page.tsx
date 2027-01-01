@@ -1,8 +1,6 @@
 import Image from "next/image";
-import { signIn } from "@/lib/actions/auth";
 import { Card } from "@/components/ui/Card";
-import { Button } from "@/components/ui/Button";
-import { fieldClass } from "@/components/ui/field";
+import { LoginForm } from "@/components/LoginForm";
 import { ClearIdleLogoutMark } from "@/components/ClearIdleLogoutMark";
 import { loginErrorMessage } from "@/lib/loginError";
 
@@ -35,21 +33,9 @@ export default async function LoginPage({
             30분 이상 사용하지 않아 자동으로 로그아웃됐어요. 다시 로그인해 주세요.
           </p>
         )}
-        {errorMessage && <p className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{errorMessage}</p>}
-
-        <form action={signIn} className="mt-6 space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-slate-700">이메일</label>
-            <input type="email" name="email" required className={`mt-1 ${fieldClass}`} />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-slate-700">비밀번호</label>
-            <input type="password" name="password" required minLength={6} className={`mt-1 ${fieldClass}`} />
-          </div>
-          <Button type="submit" className="w-full">
-            로그인
-          </Button>
-        </form>
+        {/* 로그인되면 화면 전체를 새로 불러 /start로(LoginForm — 1/1 로그인 직후 저장 실패 고침) */}
+        {/* key: 주소의 안내(?error=)가 바뀌면 그 문구로 다시 시작 */}
+        <LoginForm key={errorMessage ?? ""} initialError={errorMessage} />
       </Card>
       <ClearIdleLogoutMark />
     </div>
