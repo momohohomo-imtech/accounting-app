@@ -2,7 +2,7 @@
 
 import { tripMark } from "@/lib/tripExpense";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { ExpenseCategory, PaymentMethod, Transaction } from "@/lib/types";
 import { ProjectPicker, type ProjectOption, type SiteOption } from "@/components/ProjectPicker";
@@ -22,6 +22,19 @@ import { MAX_MULTI_DATES, multiDateLabel, multiDateRows } from "@/lib/multiDate"
 import { NEW_ID_FIELD, createNewIdKeeper } from "@/lib/idempotentSave";
 import { loadClientItemHistory } from "@/lib/actions/clientItemHistory";
 import { suggestionLabel, type ClientItemSuggestion } from "@/lib/clientItemHistory";
+import {
+  NO_AUTO_MARK,
+  autoCategoryKey,
+  carryAutoMarks,
+  categorySuggestion,
+  clearAutoMark,
+  initialAutoMark,
+  isAutoPicked,
+  stepAutoCategory,
+  type AutoCategoryMark,
+  type CategorySuggestion,
+  type LastCategoryByType,
+} from "@/lib/autoCategory";
 import {
   EMPTY_LINE_COMMONS,
   clientHistoryKey,
@@ -51,7 +64,15 @@ type LineItem = LineCommons & {
   unit_price: string;
   subtotal: string;
   id?: string;
+  /** 줄 카테고리 자동 선택 표시(2줄 이상 — lib/autoCategory.ts). 저장에는 안 씀 */
+  cat_mark?: AutoCategoryMark;
 };
+
+// 자동으로 고른 카테고리 칸(1/1, lib/autoCategory.ts) — 빨간 바탕·흰 굵은 글씨. 입력칸 색은 globals.css 규칙이 이겨서 style로(CLAUDE.md),
+// 펼친 목록은 흰 바탕 그대로(빨간 칸에서 펼쳐도 글자가 보이게).
+const AUTO_PICK_STYLE: React.CSSProperties = { backgroundColor: "#dc2626", color: "#ffffff", borderColor: "#dc2626", fontWeight: 700 };
+const OPTION_STYLE: React.CSSProperties = { backgroundColor: "#ffffff", color: "#0f172a" };
+const AUTO_PICK_TITLE = "자동으로 고른 카테고리 — 직접 고르면 보통 색";
 
 function emptyLineItem(): LineItem {
   return { item_name: "", quantity: "", unit_price: "", subtotal: "", ...EMPTY_LINE_COMMONS };
@@ -167,11 +188,29 @@ export function TransactionForm({
           client_id: t.client_id ?? "",
           client_name_raw: t.client_name_raw ?? "",
           id: t.id,
+          // 화면을 열 때는 카테고리를 안 바꿈 — 지금 거래처는 살펴본 것으로
+          cat_mark: initialAutoMark(
+            autoCategoryKey(t.type, clientHistoryKey({ client_id: t.client_id ?? "", client_name_raw: t.client_name_raw ?? "" }))
+          ),
         }))
       : initial
         ? [lineItemFromInitial(initial)]
         : [emptyLineItem()]
   );
+  // 카테고리 자동 선택(1/1 사용자 요청 "거래처 자유입력·선택 시 이전 카테고리를 기본 선택, 자동 지정 시 빨간 바탕 — 처음만", lib/autoCategory.ts):
+  // 위쪽 카테고리 칸(품목 1줄)의 표시. 화면을 열 때는 지금 거래처를 살펴본 것으로(수정 화면을 열자마자 바꾸지 않게). 줄(2줄 이상)은 줄의 cat_mark.
+  const [topCatMark, setTopCatMark] = useState<AutoCategoryMark>(() =>
+    initialAutoMark(
+      isGroupEdit
+        ? null
+        : autoCategoryKey(
+            initial?.type ?? "매입",
+            clientHistoryKey({ client_id: initial?.client_id ?? "", client_name_raw: initial?.client_name_raw ?? "" })
+          )
+    )
+  );
+  // 거래처 열쇠마다 구분별 가장 최근 거래 카테고리(예전 품목과 같이 불러옴)
+  const [lastCategoryByKey, setLastCategoryByKey] = useState<Record<string, LastCategoryByType>>({});
   // 한 결제로 묶기 — 품목이 2줄 이상일 때. 사진을 여러 장 올리면 영수증이 따로라서 끔.
   const [groupPayment, setGroupPayment] = useState(true);
   // 여러 날짜에 같은 내용으로(11/23 사용자 요청) — 새로 등록할 때만, 달력에서 고른 날짜마다 같은 줄을 한 번에(lib/multiDate.ts)
@@ -248,6 +287,13 @@ export function TransactionForm({
     }));
   }
 
+  // 위쪽 카테고리를 직접 고름 — 자동 표시(빨간 바탕)를 지움
+  function pickTopCategory(categoryId: string) {
+    handleCategorySelect(categoryId);
+    setTopCatMark((m) => clearAutoMark(m));
+  }
+  const topAutoPicked = !perLine && isAutoPicked(topCatMark, values.category_id);
+
   function updateLineItem(i: number, patch: Partial<LineItem>) {
     setLineItems((prev) => prev.map((li, idx) => (idx === i ? { ...li, ...patch } : li)));
   }
@@ -293,24 +339,34 @@ export function TransactionForm({
 
   // 줄 수가 바뀌는 곳(추가·삭제·OCR·엑셀)은 모두 이걸로 — 줄마다/공통 프로젝트·카테고리·결제수단을 splitLineCommons 규칙대로.
   // common: 지금 공통 칸(OCR·엑셀처럼 기다렸다가 바꾸는 곳은 latest에서 읽은 값).
-  function applyLines(next: LineItem[], common: LineCommons = commons) {
+  // 카테고리 자동 표시(빨간 바탕)도 카테고리를 따라 옮김(lib/autoCategory.ts의 carryAutoMarks). prevLines·commonMark: 기다렸다가 바꾸는 곳은 latest.
+  function applyLines(
+    next: LineItem[],
+    common: LineCommons = commons,
+    prevLines: LineItem[] = lineItems,
+    commonMark: AutoCategoryMark = topCatMark
+  ) {
     const r = splitLineCommons(next, common);
-    setLineItems(r.lines);
+    const m = carryAutoMarks({ wasPerLine: prevLines.length > 1, next, common, commonMark, split: r });
+    setLineItems(m.lines);
     setValues((prev) => ({ ...prev, ...r.common }));
+    setTopCatMark(m.commonMark);
   }
 
   // OCR·엑셀 인식을 기다리는 몇 초 사이에 품목 줄·프로젝트를 고쳐도 인식 결과가 그 내용을 덮어쓰지 않게, 기다린 뒤에는
   // 화면을 연 때의 값이 아니라 지금 값을 읽는다.
-  const latest = useRef({ lineItems, commons });
+  const latest = useRef({ lineItems, commons, topCatMark });
   useEffect(() => {
-    latest.current = { lineItems, commons };
+    latest.current = { lineItems, commons, topCatMark };
   });
 
   function addLineItem() {
     // 새 줄은 바로 윗줄 프로젝트·카테고리·결제수단으로 시작 — 묶음 수정에서 새 줄이 일반경비로 들어가던 것.
     const last = lineItems[lineItems.length - 1];
     const from = last ? resolveLineCommons(last, commons, perLine) : EMPTY_LINE_COMMONS;
-    applyLines([...lineItems, { ...emptyLineItem(), ...from }]);
+    // 카테고리 자동 표시도 옮겨 적은 칸을 따라(1줄이면 위쪽 칸, 여러 줄이면 윗줄)
+    const mark = perLine ? last?.cat_mark : topCatMark;
+    applyLines([...lineItems, { ...emptyLineItem(), ...from, cat_mark: mark }]);
   }
 
   function removeLineItem(i: number) {
@@ -330,6 +386,8 @@ export function TransactionForm({
             try {
               const result = await loadClientItemHistory(clientHistoryQuery(key));
               setHistoryByKey((prev) => ({ ...prev, [key]: result.items }));
+              const lastCategory = result.lastCategory;
+              if (lastCategory) setLastCategoryByKey((prev) => ({ ...prev, [key]: lastCategory }));
             } catch {
               // 고르기 목록은 거들 뿐 — 못 불러오면 그냥 빈 목록(직접 쓰면 됨), 다음에 다시 시도
               requestedHistoryKeys.current.delete(key);
@@ -341,7 +399,69 @@ export function TransactionForm({
     return () => timers.forEach(clearTimeout);
   }, [historyKeysSig]);
 
-  // 위쪽 등록 거래처(1줄일 때) — 거래처 기본 품목은 첫 줄에, 기본 카테고리는 위쪽 카테고리 칸에(예전 그대로)
+  // 카테고리 자동 선택(lib/autoCategory.ts) — 거래처·구분이 바뀌거나 그 거래처의 최근 카테고리를 불러오면 빈 카테고리 칸에 거래처 기본 카테고리
+  // (먼저)·같은 구분 최근 거래 카테고리를 고르고 빨간 바탕. 직접 고른 칸은 안 바꿈, 같은 거래처는 다시 안 살펴서 반복되지 않음.
+  const validCategoryIds = useMemo(() => new Set(expenseCategories.map((c) => c.id)), [expenseCategories]);
+  const lineKeysSig = lineHistoryKeys.map((k) => k ?? "").join("\n");
+  useEffect(() => {
+    const keys = lineKeysSig.split("\n").map((k) => k || null);
+    const suggestionFor = (clientKey: string | null): CategorySuggestion => {
+      const clientId = clientKey?.startsWith("id:") ? clientKey.slice(3) : null;
+      return categorySuggestion({
+        clientKey,
+        type: values.type,
+        clientDefault: clientId ? clients.find((c) => c.id === clientId)?.default_category_id : null,
+        last: clientKey ? lastCategoryByKey[clientKey] : undefined,
+        validIds: validCategoryIds,
+      });
+    };
+    if (!perLine) {
+      const clientKey = keys[0] ?? null;
+      const step = stepAutoCategory(topCatMark, autoCategoryKey(values.type, clientKey), suggestionFor(clientKey), values.category_id);
+      if (!step) return;
+      const expected = values.category_id;
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- 거래처·구분·불러온 카테고리가 바뀐 뒤 한 번만 맞춤(같은 열쇠는 다시 안 바꿈)
+      setTopCatMark(step.mark);
+      if (step.category !== expected) {
+        // 비과세 카테고리면 VAT·세금계산서를 끔(직접 고를 때와 같게 — handleCategorySelect)
+        const exempt = isVatExemptCategory(expenseCategories.find((c) => c.id === step.category));
+        setValues((prev) =>
+          prev.category_id !== expected
+            ? prev
+            : {
+                ...prev,
+                category_id: step.category,
+                vat_included: exempt ? false : prev.vat_included,
+                tax_invoice_issued: exempt ? false : prev.tax_invoice_issued,
+              }
+        );
+      }
+      return;
+    }
+    const steps = lineItems.map((li, i) => {
+      const clientKey = keys[i] ?? null;
+      return stepAutoCategory(li.cat_mark ?? NO_AUTO_MARK, autoCategoryKey(values.type, clientKey), suggestionFor(clientKey), li.category_id);
+    });
+    if (steps.every((st) => st === null)) return;
+    const snapshot = lineItems;
+    setLineItems((prev) =>
+      prev !== snapshot ? prev : prev.map((li, i) => (steps[i] ? { ...li, category_id: steps[i]!.category, cat_mark: steps[i]!.mark } : li))
+    );
+  }, [
+    lineKeysSig,
+    perLine,
+    lineItems,
+    topCatMark,
+    values.type,
+    values.category_id,
+    clients,
+    lastCategoryByKey,
+    validCategoryIds,
+    expenseCategories,
+  ]);
+
+  // 위쪽 등록 거래처(1줄일 때) — 거래처 기본 품목은 첫 줄에(예전 그대로). 기본 카테고리는 카테고리 자동 선택이 빈 칸에만 고름(1/1 — 예전엔 고른
+  // 카테고리를 덮어씀, 사용자 결정 "비어 있을 때만")
   function handleClientSelect(clientId: string) {
     const client = clients.find((c) => c.id === clientId);
     set("client_id", clientId);
@@ -349,9 +469,6 @@ export function TransactionForm({
       setLineItems((prev) =>
         prev.map((li, idx) => (idx === 0 ? { ...li, item_name: client.default_item_name as string } : li))
       );
-    }
-    if (client?.default_category_id) {
-      handleCategorySelect(client.default_category_id);
     }
   }
 
@@ -433,7 +550,7 @@ export function TransactionForm({
           if (name) updated[idx] = { ...updated[idx], client_id: "", client_name_raw: name };
         });
       }
-      applyLines(updated, latest.current.commons);
+      applyLines(updated, latest.current.commons, latest.current.lineItems, latest.current.topCatMark);
       const ex = valid[0];
       // 1줄이고 비과세 카테고리면 VAT·세금계산서 체크를 끔(예전 그대로) — 여러 줄이면 비과세 줄만 저장할 때 끔
       const ocrExempt = updated.length === 1 && isVatExemptCategory(expenseCategories.find((c) => c.name === ex.category));
@@ -503,7 +620,9 @@ export function TransactionForm({
           payment_method_id: methodNamed(r.payment_method_name)?.id ?? "",
           ...clientNamed(r.client_name),
         })),
-        latest.current.commons
+        latest.current.commons,
+        latest.current.lineItems,
+        latest.current.topCatMark
       );
 
       const first = rows[0];
@@ -865,14 +984,29 @@ export function TransactionForm({
           {perLine ? (
             <PerLineNote />
           ) : (
-            <select value={values.category_id} onChange={(e) => handleCategorySelect(e.target.value)} className={inputClass}>
-              <option value="">선택 안함</option>
-              {expenseCategories.map((c) => (
-                <option key={c.id} value={c.id} style={{ color: resolveCategoryColor(c) }}>
-                  {c.name}
+            <>
+              <select
+                value={values.category_id}
+                onChange={(e) => pickTopCategory(e.target.value)}
+                className={inputClass}
+                style={topAutoPicked ? AUTO_PICK_STYLE : undefined}
+                title={topAutoPicked ? AUTO_PICK_TITLE : undefined}
+              >
+                <option value="" style={OPTION_STYLE}>
+                  선택 안함
                 </option>
-              ))}
-            </select>
+                {expenseCategories.map((c) => (
+                  <option key={c.id} value={c.id} style={{ ...OPTION_STYLE, color: resolveCategoryColor(c) }}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+              {topAutoPicked && (
+                <span className="text-xs font-medium text-red-600">
+                  {topCatMark.from === "default" ? "거래처 기본 카테고리로 자동 선택" : "지난 거래 카테고리로 자동 선택"}
+                </span>
+              )}
+            </>
           )}
         </Field>
         <Field label="결제 시점">
@@ -988,6 +1122,7 @@ export function TransactionForm({
             const isOverride = Boolean(li.project_id);
             // 비과세 카테고리 줄인데 위쪽 VAT·세금계산서가 켜져 있으면 이 줄은 빼고 저장한다고 알림
             const exemptNote = perLine && lineExempt(li) && (values.vat_included || values.tax_invoice_issued);
+            const lineAutoPicked = perLine && isAutoPicked(li.cat_mark, li.category_id);
             return (
               <div key={i} className="rounded-xl border border-slate-200 p-3">
                 <div className="mb-2 flex items-center gap-2">
@@ -1043,17 +1178,26 @@ export function TransactionForm({
                         <span className="text-xs font-medium text-slate-500">카테고리</span>
                         <select
                           value={li.category_id}
-                          onChange={(e) => updateLineItem(i, { category_id: e.target.value })}
+                          onChange={(e) => updateLineItem(i, { category_id: e.target.value, cat_mark: clearAutoMark(li.cat_mark) })}
                           aria-label={`${i + 1}번째 줄 카테고리`}
                           className={`${inputClass} w-full min-w-0`}
+                          style={lineAutoPicked ? AUTO_PICK_STYLE : undefined}
+                          title={lineAutoPicked ? AUTO_PICK_TITLE : undefined}
                         >
-                          <option value="">선택 안함</option>
+                          <option value="" style={OPTION_STYLE}>
+                            선택 안함
+                          </option>
                           {expenseCategories.map((c) => (
-                            <option key={c.id} value={c.id} style={{ color: resolveCategoryColor(c) }}>
+                            <option key={c.id} value={c.id} style={{ ...OPTION_STYLE, color: resolveCategoryColor(c) }}>
                               {c.name}
                             </option>
                           ))}
                         </select>
+                        {lineAutoPicked && (
+                          <span className="text-[11px] font-medium leading-4 text-red-600">
+                            {li.cat_mark?.from === "default" ? "자동(거래처 기본)" : "자동(지난 거래)"}
+                          </span>
+                        )}
                         {exemptNote && <span className="text-[11px] leading-4 text-slate-400">비과세 — 이 줄은 VAT·계산서 없이</span>}
                       </div>
                       <div className="flex min-w-0 flex-col gap-1">

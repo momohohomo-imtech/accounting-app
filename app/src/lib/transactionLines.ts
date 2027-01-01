@@ -109,14 +109,13 @@ export function settleClientPair(pair: ClientPair, clients: ClientInfo[]): Clien
   return match ? { client_id: match.id, client_name_raw: "" } : { client_id: "", client_name_raw: name };
 }
 
-/** 거래처 기본 품목·카테고리를 그 줄의 빈칸에만(이미 적거나 고른 줄은 그대로) */
-export function fillClientDefaults<L extends { item_name: string; category_id: string }>(line: L, client: ClientInfo | undefined): L {
+/**
+ * 거래처 기본 품목을 그 줄의 빈칸에만(이미 적은 줄은 그대로). 기본 카테고리는 카테고리 자동 선택(lib/autoCategory.ts — 기본 카테고리 먼저 →
+ * 최근 거래 카테고리, 빈 칸에만, 빨간 바탕)이 고름(1/1 — 예전엔 여기서 표시 없이 채웠음).
+ */
+export function fillClientDefaults<L extends { item_name: string }>(line: L, client: ClientInfo | undefined): L {
   if (!client) return line;
-  return {
-    ...line,
-    item_name: line.item_name || client.default_item_name || "",
-    category_id: line.category_id || client.default_category_id || "",
-  };
+  return { ...line, item_name: line.item_name || client.default_item_name || "" };
 }
 
 /**
